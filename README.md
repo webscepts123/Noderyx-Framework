@@ -10,7 +10,7 @@ the [trusted publishing guide](https://github.com/webscepts123/Noderyx-Framework
 > Install?no command required. Until then, use Install from VSIX or
 > `npx noderyx editor:install`. See [publishing instructions](tooling/editors/vscode/PUBLISHING.md).
 
-Noderyx Framework is an experimental frontend-first web language and Node.js framework.
+Noderyx Framework is a production-ready, frontend-first web language and Node.js framework.
 It has five parts:
 
 - `.noderframe`: indentation-based Noderyx pages that compile to HTML.

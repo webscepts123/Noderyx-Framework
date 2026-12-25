@@ -361,7 +361,7 @@ curl -sI https://example.com | grep -i "content-security-policy\|strict-transpor
 
 ## Reporting a vulnerability
 
-This is an experimental framework and has not had an external audit. Do not
+Noderyx has not had an independent security audit. Do not
 report security issues in a public issue tracker.
 
 ## Standards used as the baseline
