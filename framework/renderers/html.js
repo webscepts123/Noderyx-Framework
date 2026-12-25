@@ -48,7 +48,8 @@ function renderElement(node, context, data, depth, output) {
 
   const attributes = {};
   for (const [name, value] of Object.entries(node.attributes)) {
-    attributes[name] = interpolate(value, data, escapeHtml);
+    // Kept raw here and escaped once, when the attribute is written below.
+    attributes[name] = interpolate(value, data);
   }
   if (node.id) attributes.id = node.id;
   if (node.classes.length) attributes.class = node.classes.join(" ");

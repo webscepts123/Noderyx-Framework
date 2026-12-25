@@ -60,3 +60,24 @@ test("elements that embed documents or raw content stay unsupported", () => {
     assert.throws(() => compile(`div\n  ${tag}`), new RegExp(`Line 2: Unsupported HTML tag: ${tag}`));
   }
 });
+
+test("placeholders in attributes are escaped exactly once", () => {
+  const html = compile(`div
+  input value="{{name}}"
+  a href="{{link}}" "{{name}}"`, { name: `Tom & "Jerry" <b>'s`, link: "/search?a=1&b=2" });
+  assert.ok(html.includes('<input value="Tom &amp; &quot;Jerry&quot; &lt;b&gt;&#039;s">'));
+  assert.ok(html.includes('<a href="/search?a=1&amp;b=2">Tom &amp; &quot;Jerry&quot; &lt;b&gt;&#039;s</a>'));
+});
+
+test("a placeholder in an attribute cannot add another attribute or element", () => {
+  const html = compile('input value="{{value}}"', { value: '" autofocus onfocus="alert(1)"><script>' });
+  assert.equal(html, '<!doctype html>\n<input value="&quot; autofocus onfocus=&quot;alert(1)&quot;&gt;&lt;script&gt;">');
+});
+
+test("a form whose action comes from data only gets a token when it stays on this site", () => {
+  const form = (action) => compile('form method="post" action="{{action}}"', { action, csrfToken: "secret" });
+  assert.match(form("/save?a=1&b=2"), /secret/);
+  for (const action of ["https://evil.example/", "//evil.example/", "/\\evil.example", "java\nscript:alert(1)"]) {
+    assert.doesNotMatch(form(action), /secret/, action);
+  }
+});

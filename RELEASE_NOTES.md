@@ -6,6 +6,7 @@
 - Report QA errors in the terminal while `npm run dev` is running, and record failed and slow requests locally in `.noderyx/qa`. Turn these off with `--no-qa` and `QA_COLLECT=false`.
 - Support standard HTML elements in views, including tables, media, `details`, `h4`–`h6`, and inline text, with native equivalents where they exist.
 - Name the line of an unsupported element in template errors.
+- Fix placeholders in attributes being escaped twice, which showed `Tom & Jerry` as `Tom &amp; Jerry` in form fields and broke links containing `&`.
 - Require mysql2 3.27 or newer, which fixes a SQL injection advisory (GHSA-f763-mv98-7rv9).
 
 ## Migration
@@ -15,7 +16,7 @@ No changes are needed when coming from 0.9.0. `noderyx qa` checks more than befo
 ## Known limits
 
 - Matrix does not sign users in and does not support MongoDB.
-- Attribute values in `.noderframe` views are escaped twice, so `&` or a quote inside a placeholder in an attribute shows as an entity.
+- The optional MongoDB driver stays on version 6, which has a critical advisory (GHSA-qmhq-mh7j-xr7c and others) fixed only in version 8. It is loaded only by projects that use MongoDB.
 - The framework has not had an independent security audit. See docs/SECURITY.md.
 
 # Release 0.9.0
