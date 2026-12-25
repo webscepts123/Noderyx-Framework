@@ -21,7 +21,7 @@ const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 export function readFailure(output, root) {
   const message = output.match(/^\s*(?:Uncaught\s+)?((?:[A-Z]\w*)?Error(?: \[\w+\])?: .+)$/m)?.[1]
     ?? output.trim().split("\n").at(-1) ?? "";
-  for (const match of output.matchAll(/(?:file:\/\/\/)?([A-Za-z]:[\\/][^:)\n]+|\/[^:)\n]+):(\d+)/g)) {
+  for (const match of output.matchAll(/(?:file:\/\/(?:\/(?=[A-Za-z]:))?)?([A-Za-z]:[\\/][^:)\n]+|\/[^:)\n]+):(\d+)/g)) {
     let file = match[1];
     try { file = decodeURIComponent(file); } catch {}
     file = resolve(file);
