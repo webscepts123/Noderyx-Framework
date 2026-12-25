@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compileFile } from "./compiler.js";
+import { ERROR_KEY } from "./errors.js";
 import { pagesOnly } from "./layouts.js";
 import { run } from "./shell.js";
 import {
@@ -1104,38 +1105,9 @@ async function scaffoldProject() {
     "packages",
     "public",
     "resources/views",
-    "resources/mobile",
-    "resources/views/errors"
+    "resources/mobile"
   ];
   for (const folder of folders) await mkdir(join(target, folder), { recursive: true });
-
-  const errorView = (status, label) => `html lang="en"
-  head
-    meta charset="utf-8"
-    meta name="viewport" content="width=device-width, initial-scale=1"
-    meta name="robots" content="noindex"
-    title "${status} — {{title}} | {{siteName}}"
-    link rel="stylesheet" href="/public/cool.css"
-  body
-    main.cool-error-page
-      section.cool-error-card
-        a.cool-brand href="/"
-          if logo
-            img.cool-brand-logo src="{{logo}}" alt="" width="32" height="32"
-          else
-            span.cool-brand-mark "N"
-          span "{{siteName}}"
-        span.cool-error-code "${status}"
-        span.cool-eyebrow "${label}"
-        h1 "{{title}}"
-        p.cool-error-message "{{message}}"
-        div.cool-row.cool-error-actions
-          a.cool-btn href="/" "Back home"
-          button.cool-btn.secondary type="button" data-noderyx="back" "Go back"
-        code.cool-error-details "{{details}}"
-      div.cool-error-decoration aria-hidden="true"
-        span "${status}"
-`;
 
   const frameworkRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
   const localFramework = hasFlag("local") || !frameworkRoot.toLowerCase().includes("node_modules");
@@ -1300,10 +1272,6 @@ export class HomeController extends Controller {
 `,
     "resources/mobile/home.noderframe": nativeScreenTemplate("home", "Mobile Home"),
     "resources/mobile/settings.noderframe": nativeScreenTemplate("settings", "Settings"),
-    "resources/views/errors/403.noderframe": errorView(403, "Permission required"),
-    "resources/views/errors/404.noderframe": errorView(404, "Lost in the routes"),
-    "resources/views/errors/500.noderframe": errorView(500, "Application error"),
-    "resources/views/errors/502.noderframe": errorView(502, "Connection error"),
     "noderyx.config.js": `import { envBoolean, envList, envNumber, securityProfile, solutionProfile } from "noderyx-framework";
 
 const type = (process.env.DB_TYPE ?? "${database}").toLowerCase();
@@ -1820,6 +1788,14 @@ function layoutName(requested) {
   return name.includes("/") ? name : `layouts/${name}`;
 }
 
+async function existingLayout(requested) {
+  const layout = layoutName(requested);
+  if (!existsSync(resolve("resources/views", `${layout}.noderframe`))) {
+    throw new Error(`Layout not found: resources/views/${layout}.noderframe. Create it with: noderyx make:layout ${layout.replace(/^layouts\//, "")}`);
+  }
+  return layout;
+}
+
 /** A layout with its header and footer in files of their own. */
 async function makeLayout() {
   const layout = layoutName(positional()[0] ?? "main");
@@ -1869,6 +1845,44 @@ header.cool-nav-wrap
   console.log(`\nUse it in a page:\n  layout "${layout}" title="About" active="about"\n\nOr create one: noderyx make:view about --layout${layout === "layouts/main" ? "" : `=${layout.replace(/^layouts\//, "")}`}`);
 }
 
+/** An error page of the project's own; the framework's stays untouched. */
+async function makeError() {
+  const key = (positional()[0] ?? "").toLowerCase();
+  if (!ERROR_KEY.test(key)) throw new Error("Example: noderyx make:error 404 (or 4xx, 5xx, or default for every error)");
+  const views = resolve("resources/views");
+  const target = join(views, "errors", `${key}.noderframe`);
+  if (existsSync(target)) {
+    throw new Error(`You already have resources/views/errors/${key}.noderframe. To keep it and use another view, add this to server.js: app.errorPage(${/^\d/.test(key) && !key.endsWith("xx") ? key : `"${key}"`}, "pages/my-error")`);
+  }
+
+  const content = `section.cool-hero
+  div
+    span.cool-badge "{{status}}"
+    h1 "{{title}}"
+    p.cool-muted "{{message}}"
+    a.cool-btn href="/" "Back home"
+`;
+  let source;
+  if (hasFlag("layout") || option("layout")) {
+    const layout = await existingLayout(option("layout", "main"));
+    source = `layout "${layout}"\n\n${content}`;
+  } else {
+    source = `html lang="en"
+  head
+    meta charset="utf-8"
+    meta name="viewport" content="width=device-width, initial-scale=1"
+    meta name="robots" content="noindex"
+    title "{{status}} | {{siteName}}"
+    link rel="stylesheet" href="/public/cool.css"
+  body
+    main.cool-container
+${content.replace(/^(?=.)/gm, "      ")}`;
+  }
+  await generate(dirname(target), basename(target), source);
+  const sample = /^\d{3}$/.test(key) ? key : key === "5xx" ? "500" : "404";
+  console.log(`Preview it while npm run dev is running: /__noderyx/errors/${sample}`);
+}
+
 async function makeView() {
   const [requested] = positional();
   if (!requested) throw new Error("Example: noderyx make:view dashboards/admin");
@@ -1880,10 +1894,7 @@ async function makeView() {
 
   // The layout is optional: without --layout the page is a whole document.
   if (hasFlag("layout") || option("layout")) {
-    const layout = layoutName(option("layout", "main"));
-    if (!existsSync(resolve("resources/views", `${layout}.noderframe`))) {
-      throw new Error(`Layout not found: resources/views/${layout}.noderframe. Create it with: noderyx make:layout ${layout.replace(/^layouts\//, "")}`);
-    }
+    const layout = await existingLayout(option("layout", "main"));
     await generate(dirname(target), basename(target), `layout "${layout}" title="${basename(normalized)}" active="${basename(normalized)}"
 
 section.cool-hero
@@ -2183,6 +2194,7 @@ Noderyx Framework CLI
   noderyx make:package <name> [--package-name=@scope/name]
   noderyx make:view <name> [--layout[=main]]
   noderyx make:layout [name]                                       # optional layout, header, and footer files
+  noderyx make:error <404|4xx|5xx|default> [--layout[=main]]       # your own error page
   noderyx make:model <name> [--table=users]
   noderyx make:migration <name> [--table=users]
   noderyx make:middleware <name>
@@ -2247,6 +2259,7 @@ try {
   else if (command === "make:migration") await makeMigration();
   else if (command === "logo") await siteLogo();
   else if (command === "make:layout") await makeLayout();
+  else if (command === "make:error") await makeError();
   else if (command === "make:matrix") await makeMatrix();
   else if (command === "matrix:check") await matrixCheck();
   else if (command === "matrix:sync") await matrixSync();

@@ -6,7 +6,7 @@ import { availableParallelism } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { display, filesBelow, lineOf, pathLookup } from "./files.js";
-import { collectConstants, findActions, findClasses, findExports, findImports, findRenders, findRoutes, findShares, scan } from "./javascript.js";
+import { collectConstants, findActions, findClasses, findErrorPages, findExports, findImports, findRenders, findRoutes, findShares, scan } from "./javascript.js";
 import { routeMatches, shadows } from "./routes.js";
 
 const CODE_FOLDERS = ["app", "routes", "src", "lib", "config", "database", "packages"];
@@ -62,6 +62,7 @@ export function analyse(sources) {
     for (const item of source.classes) classes.set(item.name, item);
     renders.push(...findRenders(source, constants, source.classes).map(at));
     actions.push(...findActions(source).map(at));
+    renders.push(...findErrorPages(source, constants).map(at));
     shared.push(...findShares(source));
   }
   return { constants, routes, renders, actions, shared, classes, unresolved };
@@ -93,10 +94,11 @@ function checkControllers({ actions, classes }, add) {
 }
 
 function checkViews({ renders }, lookup, viewsDirectory, add) {
-  for (const { view, file, line } of renders) {
+  for (const { view, file, line, call = "render" } of renders) {
     const result = lookup(view);
-    if (result.status === "missing") add("error", "missing-view", file, line, `render("${view}") has no matching file in ${viewsDirectory}.`, `Create ${viewsDirectory}/${view}.noderframe or correct the name.`);
-    if (result.status === "case") add("error", "filename-case", file, line, `render("${view}") does not match the file name ${result.actual}. It works on Windows and macOS and fails on a Linux server.`, `Use render("${result.actual}").`, { from: view, to: result.actual });
+    const used = call === "render" ? `render("${view}")` : `The errorPage view "${view}"`;
+    if (result.status === "missing") add("error", "missing-view", file, line, `${used} has no matching file in ${viewsDirectory}.`, `Create ${viewsDirectory}/${view}.noderframe or correct the name.`);
+    if (result.status === "case") add("error", "filename-case", file, line, `${used} does not match the file name ${result.actual}. It works on Windows and macOS and fails on a Linux server.`, `Use the exact name: ${result.actual}`, { from: view, to: result.actual });
   }
 }
 

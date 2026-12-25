@@ -23,6 +23,22 @@ export function errorStatus(error) {
   return databaseError ? 502 : 500;
 }
 
+const LABELS = {
+  403: "Permission required", 404: "Lost in the routes", 500: "Application error", 502: "Connection error"
+};
+
+/** The short line above an error page's heading. */
+export function errorLabel(status) {
+  return LABELS[status] ?? (status < 500 ? "Request problem" : "Application error");
+}
+
+/** `errorPage` keys and `errors/` file names for a status, most specific first. */
+export function errorKeys(status) {
+  return [String(status), `${Math.floor(status / 100)}xx`, "default"];
+}
+
+export const ERROR_KEY = /^(?:[45]\d\d|[45]xx|default)$/;
+
 export const ERROR_COPY = {
   400: { title: "Bad request", message: "The request could not be understood." },
   401: { title: "Sign in required", message: "You need to sign in to continue." },

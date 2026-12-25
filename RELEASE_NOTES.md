@@ -3,6 +3,7 @@
 - Noderyx is now stable and ready for production.
 - Add Noderyx Matrix: one `.matrix` file describes tables, a validated JSON API, access by role and owner, calculated fields, rules, transactional workflows, and an optional back office. New commands: `make:matrix`, `matrix:check`, and `matrix:sync`. See docs/MATRIX.md.
 - Add optional layouts. A view can start with `layout "layouts/main" title="Home"` and hold only its own content, while the header and footer live in separate files added with `include`. Variables on those lines reach every connected file, `slot` and `fill` place content, and `app.share` gives a variable to every page. Layouts work on the server and in static, mobile, and native builds. New commands: `make:layout` and `make:view --layout`. Existing views need no changes. See docs/LAYOUTS.md.
+- Let projects design their own error pages without editing the framework's. The default page now ships inside the framework and covers every status. `make:error 404`, a file such as `errors/404`, `errors/4xx`, or `errors/default`, or `app.errorPage(404, "pages/not-found")` replaces it. If a custom page fails, visitors get the default page. Preview at `/__noderyx/errors/404` during development. See docs/ERROR-PAGES.md.
 - Use the site's own logo. `noderyx logo my-logo.png`, or a `public/logo.png` file, now supplies the browser icon, `/favicon.ico`, installed-app icons, the image for shared links, the organization logo for search engines, and mobile, native, and desktop icons and splash screens. Views can use `{{logo}}` and `{{siteName}}`. See docs/SEO-PERFORMANCE.md.
 - Stop adding the default Noderyx icon to pages that declare their own.
 - Fix the version range written into new projects, so they install 1.0 and later compatible releases.
@@ -17,6 +18,8 @@
 ## Migration
 
 Projects created with 0.9.0 or earlier stop at versions below 1.0. Run `npm run framework:update` to move them. No code changes are needed. `noderyx qa` checks more than before, so a CI job that runs it, especially with `--strict`, may report problems it previously missed. Findings can be accepted with `qa.ignore` in noderyx.config.js.
+
+Error pages already in `resources/views/errors` keep working. New projects no longer get copies of the default pages. A project's `errors/500` page is no longer used for errors below 500 that have no page of their own; add `errors/4xx` or `errors/default` for those.
 
 ## Known limits
 

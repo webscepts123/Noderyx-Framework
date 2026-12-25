@@ -59,7 +59,8 @@ export async function inspectLive(base, { routes = [], limit = 100, timeout = 10
     }
 
     const location = response.headers.get("location");
-    const links = [...body.matchAll(/<a\b[^>]*?\shref="([^"]+)"/gi)].map((match) => match[1].replaceAll("&amp;", "&"));
+    const links = [...body.matchAll(/<a\b[^>]*?\shref="([^"]+)"/gi)].map((match) => match[1].replaceAll("&amp;", "&"))
+      .filter((href) => !href.startsWith("/__noderyx/")); // links on the debug page, not part of the site
     if (location) links.push(location);
     for (const link of links) {
       let next;

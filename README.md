@@ -84,6 +84,9 @@ Full reference: [installation and project scaffolding](https://github.com/websce
 - **Optional layouts.** Keep the header and footer in their own files and pass
   variables to them from each page: `noderyx make:layout`. See
   [layouts](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/LAYOUTS.md).
+- **Your own error pages.** `noderyx make:error 404` creates a page to design.
+  The framework's own page stays untouched and steps in if yours fails. See
+  [error pages](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/ERROR-PAGES.md).
 - **More elements in views.** Tables, media, `details`, `h4`–`h6`, inline text,
   and other standard HTML elements, with native equivalents where they exist.
 
@@ -544,6 +547,7 @@ npm run noderyx -- make:controller UserController
 npm run noderyx -- make:view dashboards/admin
 npm run noderyx -- make:layout           # optional layout, header, and footer files
 npm run noderyx -- make:view about --layout
+npm run noderyx -- make:error 404        # your own error page
 npm run noderyx -- make:model User --table=users
 npm run noderyx -- make:migration create_users
 npm run noderyx -- make:middleware Authenticate
@@ -597,9 +601,19 @@ configuration, testing, compatibility, and npm publishing workflow.
 
 ## Error pages
 
-Noderyx renders `views/errors/403.noderframe`, `404.noderframe`,
-`500.noderframe`, or `502.noderframe` automatically. Explicitly stop a request
-from a controller with:
+Noderyx has a built-in page for every error, so there is nothing to set up. To
+design your own, create it. The built-in page is part of the framework and stays
+as it is:
+
+```bash
+npm run noderyx -- make:error 404            # resources/views/errors/404.noderframe
+npm run noderyx -- make:error default --layout   # every other error, in your layout
+```
+
+Preview it at `/__noderyx/errors/404` while `npm run dev` is running. See the
+[error page guide](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/ERROR-PAGES.md).
+
+Explicitly stop a request from a controller with:
 
 ```js
 this.abort(403, "Admins only");

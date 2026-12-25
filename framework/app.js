@@ -9,7 +9,8 @@ import { injectLogo, logoIcon, LogoSource } from "./logo.js";
 import { Router } from "./router.js";
 import { injectPwa, manifest, pwaOptions, serviceWorker } from "./pwa.js";
 import { envBoolean } from "./config.js";
-import { ERROR_COPY, HttpError, errorStatus } from "./errors.js";
+import { fileURLToPath } from "node:url";
+import { ERROR_COPY, ERROR_KEY, HttpError, errorKeys, errorLabel, errorStatus } from "./errors.js";
 import { createCollector, SLOW_MS } from "./qa/runtime.js";
 import {
   CSRF_COOKIE,
@@ -102,6 +103,11 @@ async function parseBody(request, limit) {
   return raw;
 }
 
+const FRAMEWORK_VIEWS = fileURLToPath(new URL("./views", import.meta.url));
+const DEFAULT_ERROR_VIEW = join(FRAMEWORK_VIEWS, "errors", "default.noderframe");
+// While developing, errors open the debug page; this shows what visitors get.
+const ERROR_PREVIEW = /^\/__noderyx\/errors\/([45]\d\d)$/;
+
 function escapeHtml(value) {
   return String(value)
     .replaceAll("&", "&amp;")
@@ -176,6 +182,7 @@ export class NoderyxApp {
     this.legacyViewExtension = options.legacyViewExtension === false ? null : ".untitled";
     this.middleware = [];
     this.shared = new Map();
+    this.errorViews = new Map();
     this.services = new Map(Object.entries(options.services ?? {}));
     this.errorHandler = options.errorHandler ?? null;
     this.server = null;
@@ -283,6 +290,25 @@ export class NoderyxApp {
     for (const [key, item] of Object.entries(values)) {
       if (!/^[A-Za-z_]\w*$/.test(key)) throw new TypeError(`A shared variable name takes letters, numbers, and underscores, found: ${key}`);
       this.shared.set(key, item);
+    }
+    return this;
+  }
+  /**
+   * Choose the view for an error page. The framework's own page stays as the
+   * fallback, so a project never has to edit it.
+   *
+   *   app.errorPage(404, "pages/not-found")
+   *   app.errorPage({ "4xx": "pages/oops", default: "pages/error" })
+   *
+   * Without this, errors/404, errors/4xx, and errors/default in the views
+   * folder are used when they exist.
+   */
+  errorPage(status, view) {
+    const pages = typeof status === "object" && status ? status : { [status]: view };
+    for (const [key, name] of Object.entries(pages)) {
+      if (!ERROR_KEY.test(key)) throw new TypeError(`An error page is for a status such as 404, for "4xx" or "5xx", or for "default", found: ${key}`);
+      if (!name || typeof name !== "string") throw new TypeError(`The error page for ${key} needs the name of a view`);
+      this.errorViews.set(key, name);
     }
     return this;
   }
@@ -449,6 +475,12 @@ export class NoderyxApp {
       // metadata, and development live-reload endpoint must remain available
       // while the application is waiting for a valid APP_KEY.
       if (this.bootstrapError) throw this.bootstrapError;
+
+      const preview = this.production ? null : url.pathname.match(ERROR_PREVIEW);
+      if (preview) {
+        const status = Number(preview[1]);
+        return await this.sendErrorPage(request, response, { status, ...(ERROR_COPY[status] ?? ERROR_COPY[status < 500 ? 400 : 500]) }, { preview: true });
+      }
 
       const route = this.router.match(request.method, url.pathname);
       if (!route) {
@@ -664,26 +696,56 @@ export class NoderyxApp {
       return this.sendDebugErrorPage(error, { request, response, status, defaults });
     }
 
-    try {
-      const viewFile = await this.findView(`errors/${status}`)
-        ?? await this.findView("errors/500");
-      if (viewFile) {
-        // A request that matched no route has no context, only these.
-        const context = response.locals?.context
-          ?? { request, response, params: {}, query: {}, body: {}, cookies: {}, session: {}, principal: null };
-        const data = await this.viewData({ status, title: defaults.title, message, details }, context, { errorPage: true });
-        const html = await compileFile(viewFile, data, { root: this.views });
-        return this.send(
-          response,
-          status,
-          this.finishHead(html, response.locals?.nonce ?? ""),
-          "text/html; charset=utf-8"
-        );
-      }
-    } catch (renderError) {
-      console.error("[Noderyx error page failed]", renderError);
+    return this.sendErrorPage(request, response, { status, title: defaults.title, message, details });
+  }
+
+  /** The project's view for a status, or null when it has none. */
+  async findErrorView(status) {
+    const keys = errorKeys(status);
+    for (const key of keys) {
+      const name = this.errorViews.get(key);
+      if (!name) continue;
+      const file = await this.findView(name);
+      if (file) return file;
+      console.error(`[Noderyx] The error page for ${key} was not found: ${name}${this.viewExtension}`);
     }
-    return this.send(response, status, `${status} ${defaults.title}\n${message}`, "text/plain; charset=utf-8");
+    for (const key of keys) {
+      const file = await this.findView(`errors/${key}`);
+      if (file) return file;
+    }
+    return status >= 500 ? this.findView("errors/500") : null;
+  }
+
+  /**
+   * The project's page, then the framework's, then plain text. A mistake in one
+   * is logged and the next one answers, so the visitor always gets a page.
+   */
+  async sendErrorPage(request, response, { status, title, message, details = "" }, { preview = false } = {}) {
+    try {
+      // A request that matched no route has no context, only these.
+      const context = response.locals?.context
+        ?? { request, response, params: {}, query: {}, body: {}, cookies: {}, session: {}, principal: null };
+      const data = await this.viewData({
+        status, title, message, details,
+        label: errorLabel(status),
+        requestId: response.locals?.requestId ?? ""
+      }, context, { errorPage: true });
+      const own = await this.findErrorView(status);
+      const pages = [...(own ? [[own, this.views]] : []), [DEFAULT_ERROR_VIEW, FRAMEWORK_VIEWS]];
+      for (const [file, root] of pages) {
+        let html;
+        try {
+          html = this.finishHead(await compileFile(file, data, { root }), response.locals?.nonce ?? "");
+        } catch (error) {
+          console.error(`[Noderyx error page failed] ${relative(process.cwd(), file).replaceAll("\\", "/")}`, error);
+          continue;
+        }
+        return this.send(response, status, preview ? injectLiveReload(html) : html, "text/html; charset=utf-8");
+      }
+    } catch (error) {
+      console.error("[Noderyx error page failed]", error);
+    }
+    return this.send(response, status, `${status} ${title}\n${message}`, "text/plain; charset=utf-8");
   }
 
   async sendDebugErrorPage(error, { request, response, status, defaults }) {
@@ -705,7 +767,7 @@ export class NoderyxApp {
     const nonce = response.locals?.nonce ?? "";
     const html = `<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${status} — ${escapeHtml(error?.message ?? defaults.title)} | Noderyx</title><link rel="stylesheet" href="/public/cool.css"></head>
 <body class="ny-debug-body"><header class="ny-debug-nav"><a class="cool-brand" href="/"><span class="cool-brand-mark">N</span><span>Noderyx</span></a><span>Development exception</span><span class="ny-debug-status">${status}</span></header>
-<main class="ny-debug-shell"><section class="ny-debug-summary"><span class="cool-eyebrow">${escapeHtml(defaults.title)} · ${escapeHtml(category)}</span><h1>${escapeHtml(error?.message ?? defaults.title)}</h1><p>${escapeHtml(errorHint(error, status))}</p><div class="ny-debug-actions"><a class="cool-btn" href="${escapeHtml(editorUrl)}">Open in VS Code</a><button class="cool-btn secondary" type="button" id="debug-copy" data-copy="${escapeHtml(location)}">Copy location</button><button class="cool-btn secondary" type="button" id="debug-back">Go back</button></div></section>
+<main class="ny-debug-shell"><section class="ny-debug-summary"><span class="cool-eyebrow">${escapeHtml(defaults.title)} · ${escapeHtml(category)}</span><h1>${escapeHtml(error?.message ?? defaults.title)}</h1><p>${escapeHtml(errorHint(error, status))}</p><div class="ny-debug-actions"><a class="cool-btn" href="${escapeHtml(editorUrl)}">Open in VS Code</a><button class="cool-btn secondary" type="button" id="debug-copy" data-copy="${escapeHtml(location)}">Copy location</button><button class="cool-btn secondary" type="button" id="debug-back">Go back</button>${this.production ? "" : `<a class="cool-btn secondary" href="/__noderyx/errors/${status}">See the visitor's page</a>`}</div></section>
 <section class="ny-debug-workbench"><div class="ny-debug-file"><div><span class="cool-pulse"></span><strong>${escapeHtml(relativeFile)}</strong></div><span>Line ${frame?.line ?? "—"}</span></div><div class="ny-debug-source">${source || '<p class="ny-debug-empty">Source is unavailable for this stack frame.</p>'}</div></section>
 <section class="ny-debug-meta"><article><span>Exception</span><strong>${escapeHtml(error?.name ?? "Error")}</strong></article><article><span>Code</span><strong>${escapeHtml(error?.code ?? "—")}</strong></article><article><span>Request</span><strong>${escapeHtml(`${request.method ?? "GET"} ${request.url ?? "/"}`)}</strong></article><article><span>Environment</span><strong>${escapeHtml(this.environment)}</strong></article></section>
 <details class="ny-debug-stack"><summary>Full stack trace <span>${frames.length} frames</span></summary><pre>${stack}</pre></details><p class="ny-debug-toast" id="debug-toast" aria-live="polite"></p></main><script src="/public/error-debug.js" defer nonce="${nonce}"></script></body></html>`;

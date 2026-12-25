@@ -235,6 +235,22 @@ export function findRenders({ code, masked }, constants, classes) {
   });
 }
 
+/** Views chosen with `app.errorPage(404, "pages/not-found")`. */
+export function findErrorPages({ code, masked }, constants) {
+  return [...masked.matchAll(/\.\s*errorPage\s*\(/g)].flatMap((match) => {
+    const { found } = parts(masked, match.index + match[0].length - 1);
+    if (!found.length) return [];
+    const open = found[0][0] + masked.slice(...found[0]).search(/\S/);
+    const values = masked[open] === "{"
+      ? parts(masked, open).found.map(([start, end]) => [start + masked.slice(start, end).indexOf(":") + 1, end])
+      : found.slice(1, 2);
+    return values.flatMap((range) => {
+      const view = stringValue(code.slice(...range), constants);
+      return view && !view.includes(UNKNOWN) ? [{ view, keys: null, call: "errorPage", offset: match.index }] : [];
+    });
+  });
+}
+
 /** Names given to every view with `app.share`; null stands for names QA cannot read. */
 export function findShares({ code, masked }) {
   return [...masked.matchAll(/\.\s*share\s*\(/g)].flatMap((match) => {
