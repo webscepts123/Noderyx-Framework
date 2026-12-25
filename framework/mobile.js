@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { compile } from "./compiler.js";
-import { noderyxIcon, noderyxSplash } from "./icons.js";
+import { buildLogo, logoPath, writeAppArtwork } from "./logo.js";
 import { injectPwa, manifest, pwaOptions, serviceWorker } from "./pwa.js";
 import { compileMNodeFrame } from "./mnoderframe.js";
 
@@ -283,21 +283,15 @@ export function capacitorConfig(options) {
   return config;
 }
 
-async function writeIcons(directory) {
+async function writeIcons(directory, logo, log) {
   await mkdir(directory, { recursive: true });
-  const files = {
-    "icon-192.png": noderyxIcon(192),
-    "icon-512.png": noderyxIcon(512),
-    "icon-maskable-512.png": noderyxIcon(512, { maskable: true }),
-    "apple-touch-icon.png": noderyxIcon(180),
-    "splash.png": noderyxSplash(2048)
-  };
-  for (const [name, contents] of Object.entries(files)) {
-    const target = join(directory, name);
-    if (existsSync(target)) continue; // never overwrite artwork the project replaced
-    await writeFile(target, contents);
-  }
-  return Object.keys(files);
+  await writeAppArtwork(directory, logo, {
+    "icon-192.png": ["icon", 192],
+    "icon-512.png": ["icon", 512],
+    "icon-maskable-512.png": ["maskable", 512],
+    "apple-touch-icon.png": ["opaque", 180],
+    "splash.png": ["splash", 2048]
+  }, log);
 }
 
 /**
@@ -330,7 +324,9 @@ export async function compileMobilePages(options, { data = {} } = {}) {
   let stylesheets = [];
   for (const file of selected) {
     const route = toRoute(file, viewsRoot);
-    const pageData = { ...options.data, ...data, ...(options.pages[route] ?? {}) };
+    // The bundle holds the icons under fixed names, drawn from the logo.
+    const logo = logoPath(options.logo, options.public) ? "/public/icons/icon-192.png" : null;
+    const pageData = { logo, siteName: options.appName, ...options.data, ...data, ...(options.pages[route] ?? {}) };
     const compiled = compile(await readFile(file, "utf8"), pageData);
     const bundled = rewriteForBundle(compiled, routes, options.entry, options.apiUrl);
 
@@ -376,6 +372,7 @@ export async function buildMobile(config = {}, overrides = {}, log = console.log
   const publicRoot = resolve(options.public);
   const www = resolve(webDirectory(options));
 
+  const logo = await buildLogo(options);
   const { routes, pages, stylesheets } = await compileMobilePages(options);
 
   await mkdir(www, { recursive: true });
@@ -421,7 +418,7 @@ export async function buildMobile(config = {}, overrides = {}, log = console.log
   ];
   const pwa = { ...options.pwa, precache: [...new Set([...options.pwa.precache, ...precache])] };
 
-  await writeIcons(join(www, "public/icons"));
+  await writeIcons(join(www, "public/icons"), logo, log);
   await writeFile(join(www, "manifest.webmanifest"), `${JSON.stringify(manifest(pwa), null, 2)}\n`);
   await writeFile(join(www, "sw.js"), serviceWorker(pwa));
   await writeFile(join(www, "index.html"), shellPage(options, stylesheets));

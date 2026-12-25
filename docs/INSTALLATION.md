@@ -204,7 +204,7 @@ this is what 0.7.1 and later generate:
 
 ```powershell
 npm.cmd install noderyx-framework@latest
-npm.cmd pkg set "dependencies.noderyx-framework=>=0.7.1 <1.0.0"
+npm.cmd pkg set "dependencies.noderyx-framework=^1.0.0"
 npm.cmd install
 ```
 

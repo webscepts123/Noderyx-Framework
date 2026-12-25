@@ -13,6 +13,7 @@ export const PWA_DEFAULTS = {
   startUrl: "/",
   scope: "/",
   iconPath: "/public/icons",
+  iconVersion: null,
   manifestPath: "/manifest.webmanifest",
   serviceWorkerPath: "/sw.js",
   offlinePath: "/offline.html",
@@ -31,6 +32,8 @@ export function pwaOptions(overrides = {}) {
 
 export function manifest(overrides = {}) {
   const options = pwaOptions(overrides);
+  // A changed address is what makes installed apps fetch a changed logo.
+  const version = options.iconVersion ? `?v=${options.iconVersion}` : "";
   return {
     id: options.scope,
     name: options.name,
@@ -44,9 +47,9 @@ export function manifest(overrides = {}) {
     theme_color: options.themeColor,
     background_color: options.backgroundColor,
     icons: [
-      { src: `${options.iconPath}/icon-192.png`, sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: `${options.iconPath}/icon-512.png`, sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: `${options.iconPath}/icon-maskable-512.png`, sizes: "512x512", type: "image/png", purpose: "maskable" }
+      { src: `${options.iconPath}/icon-192.png${version}`, sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: `${options.iconPath}/icon-512.png${version}`, sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: `${options.iconPath}/icon-maskable-512.png${version}`, sizes: "512x512", type: "image/png", purpose: "maskable" }
     ]
   };
 }
@@ -152,8 +155,8 @@ export function pwaHead(overrides = {}, { skip = [], nonce = "" } = {}) {
     `<meta name="apple-mobile-web-app-capable" content="yes">`,
     `<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">`,
     `<meta name="apple-mobile-web-app-title" content="${options.shortName}">`,
-    `<link rel="apple-touch-icon" href="${options.iconPath}/apple-touch-icon.png">`,
-    `<link rel="icon" href="${options.iconPath}/icon-192.png" sizes="192x192" type="image/png">`,
+    skip.includes("apple-touch-icon") ? "" : `<link rel="apple-touch-icon" href="${options.iconPath}/apple-touch-icon.png">`,
+    skip.includes("icon") ? "" : `<link rel="icon" href="${options.iconPath}/icon-192.png" sizes="192x192" type="image/png">`,
     `<script src="/public/noderyx-native.js" defer${attribute}></script>`,
     `<script src="/public/noderyx-router.js" defer${attribute}></script>`,
     `<script${attribute}>if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("${options.serviceWorkerPath}").catch(()=>{}));</script>`
@@ -174,7 +177,12 @@ export function injectPwa(html, overrides = {}, nonce = "") {
     ? html.replace(/<meta[^>]+name="viewport"[^>]*>/i, VIEWPORT)
     : html.replace(/<head([^>]*)>/i, `<head$1>${VIEWPORT}`);
 
-  const skip = /<meta[^>]+name="theme-color"/i.test(output) ? ["theme-color"] : [];
+  // A page's own icon wins: browsers use the last one they are given.
+  const skip = Object.entries({
+    "theme-color": /<meta[^>]+name="theme-color"/i,
+    icon: /<link[^>]+rel="(?:shortcut )?icon"/i,
+    "apple-touch-icon": /<link[^>]+rel="apple-touch-icon/i
+  }).filter(([, pattern]) => pattern.test(output)).map(([name]) => name);
   const tags = pwaHead(overrides, { skip, nonce });
   return /<\/head>/i.test(output)
     ? output.replace(/<\/head>/i, `${tags}</head>`)

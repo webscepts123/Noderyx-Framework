@@ -3,14 +3,17 @@ html lang="en"
     meta charset="utf-8"
     meta name="viewport" content="width=device-width, initial-scale=1"
     meta name="robots" content="noindex"
-    title "502 — {{title}} | Noderyx"
+    title "502 — {{title}} | {{siteName}}"
     link rel="stylesheet" href="/public/cool.css"
   body
     main.cool-error-page
       section.cool-error-card
         a.cool-brand href="/"
-          span.cool-brand-mark "N"
-          span "Noderyx"
+          if logo
+            img.cool-brand-logo src="{{logo}}" alt="" width="32" height="32"
+          else
+            span.cool-brand-mark "N"
+          span "{{siteName}}"
         span.cool-error-code "502"
         span.cool-eyebrow "Connection error"
         h1 "{{title}}"

@@ -78,6 +78,9 @@ Full reference: [installation and project scaffolding](https://github.com/websce
   its pages, and `--fix` repairs what has one right answer. See
   [QA checks](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/QA.md).
 - **SQLite.** `--database=sqlite` needs no database server and no package.
+- **Your logo everywhere.** `noderyx logo my-logo.png` updates the browser icon,
+  shared links, search data, and app icons from one PNG. See
+  [your logo](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/SEO-PERFORMANCE.md#your-logo).
 - **More elements in views.** Tables, media, `details`, `h4`–`h6`, inline text,
   and other standard HTML elements, with native equivalents where they exist.
 

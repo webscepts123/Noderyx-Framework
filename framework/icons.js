@@ -34,10 +34,22 @@ function chunk(type, data) {
   return Buffer.concat([length, body, checksum]);
 }
 
+const MARKER = "Noderyx artwork ";
+
+/**
+ * Which artwork a PNG written by Noderyx shows ("default" or a logo version),
+ * or null for a picture that came from anywhere else.
+ */
+export function drawnByNoderyx(file) {
+  return file.subarray(0, 200).toString("latin1").match(/tEXtSoftware\0Noderyx artwork (\w+)/)?.[1] ?? null;
+}
+
 /**
  * Encode 8-bit RGBA pixels as a PNG. `paint(x, y)` returns [r, g, b, a].
+ * `tag` records in the file which artwork it is, so a later build can tell its
+ * own pictures from ones the project supplied.
  */
-export function encodePng(width, height, paint) {
+export function encodePng(width, height, paint, { tag } = {}) {
   const stride = width * 4 + 1;
   const raw = Buffer.alloc(stride * height);
 
@@ -65,6 +77,7 @@ export function encodePng(width, height, paint) {
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk("IHDR", header),
+    ...(tag ? [chunk("tEXt", Buffer.from(`Software\0${MARKER}${tag}`, "latin1"))] : []),
     chunk("IDAT", deflateSync(raw, { level: 9 })),
     chunk("IEND", Buffer.alloc(0))
   ]);
@@ -137,7 +150,7 @@ function draw(size, painter) {
       }
     }
     return [Math.round(r / total), Math.round(g / total), Math.round(b / total), 255];
-  });
+  }, { tag: "default" });
 }
 
 /**

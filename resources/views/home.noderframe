@@ -16,9 +16,12 @@ html lang="en"
   body.ny-home
     header.cool-nav-wrap
       nav.cool-container.cool-nav aria-label="Main navigation"
-        a.cool-brand href="/" aria-label="Noderyx home"
-          span.cool-brand-mark "N"
-          span "Noderyx"
+        a.cool-brand href="/" aria-label="{{siteName}} home"
+          if logo
+            img.cool-brand-logo src="{{logo}}" alt="" width="32" height="32"
+          else
+            span.cool-brand-mark "N"
+          span "{{siteName}}"
         div.cool-nav-links
           a href="#ideas" "Ideas"
           a href="#first-move" "First move"
@@ -222,8 +225,11 @@ html lang="en"
     footer.cool-footer
       div.cool-container.cool-footer-inner
         a.cool-brand href="/"
-          span.cool-brand-mark "N"
-          span "Noderyx"
+          if logo
+            img.cool-brand-logo src="{{logo}}" alt="" width="32" height="32"
+          else
+            span.cool-brand-mark "N"
+          span "{{siteName}}"
         p "Made carefully. Improved in the open. Built to become yours."
         a href="#ai-studio" "Start with one thought"
     script src="/public/home.js" defer="defer"

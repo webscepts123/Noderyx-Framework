@@ -2,6 +2,9 @@
 
 - Noderyx is now stable and ready for production.
 - Add Noderyx Matrix: one `.matrix` file describes tables, a validated JSON API, access by role and owner, calculated fields, rules, transactional workflows, and an optional back office. New commands: `make:matrix`, `matrix:check`, and `matrix:sync`. See docs/MATRIX.md.
+- Use the site's own logo. `noderyx logo my-logo.png`, or a `public/logo.png` file, now supplies the browser icon, `/favicon.ico`, installed-app icons, the image for shared links, the organization logo for search engines, and mobile, native, and desktop icons and splash screens. Views can use `{{logo}}` and `{{siteName}}`. See docs/SEO-PERFORMANCE.md.
+- Stop adding the default Noderyx icon to pages that declare their own.
+- Fix the version range written into new projects, so they install 1.0 and later compatible releases.
 - Add SQLite through Node's built-in driver: `--database=sqlite`, `DB_TYPE=sqlite`, and `DB_FILE`.
 - Extend `noderyx qa` to routes, controllers, imports, security settings, and mobile, native, and desktop builds. Add `--run`, `--fix`, `--explain`, `--url`, `--out`, and `qa:projects`. See docs/QA.md.
 - Report QA errors in the terminal while `npm run dev` is running, and record failed and slow requests locally in `.noderyx/qa`. Turn these off with `--no-qa` and `QA_COLLECT=false`.
@@ -12,7 +15,7 @@
 
 ## Migration
 
-No changes are needed when coming from 0.9.0. `noderyx qa` checks more than before, so a CI job that runs it, especially with `--strict`, may report problems it previously missed. Findings can be accepted with `qa.ignore` in noderyx.config.js.
+Projects created with 0.9.0 or earlier stop at versions below 1.0. Run `npm run framework:update` to move them. No code changes are needed. `noderyx qa` checks more than before, so a CI job that runs it, especially with `--strict`, may report problems it previously missed. Findings can be accepted with `qa.ignore` in noderyx.config.js.
 
 ## Known limits
 

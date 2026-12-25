@@ -276,7 +276,7 @@ export function inspectTemplate(source, file, mode, context) {
     }
 
     // Placeholders whose value no render call supplies.
-    const known = new Set(["csrfToken", "children"]);
+    const known = new Set(["csrfToken", "children", "logo", "siteName"]);
     for (const { node } of nodes) {
       if (node.type === "each" || node.type === "list") known.add(node.item).add(node.index);
       if (node.type === "component") node.params.forEach((name) => known.add(name));

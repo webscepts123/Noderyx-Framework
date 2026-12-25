@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { parse } from "./compiler.js";
-import { noderyxIcon, noderyxSplash } from "./icons.js";
+import { buildLogo, writeAppArtwork } from "./logo.js";
 import { renderNative } from "./renderers/native.js";
 
 /**
@@ -666,6 +666,9 @@ export async function buildNative(config = {}, overrides = {}, log = console.log
   await writeFile(join(outRoot, "native.js"), BRIDGE_MODULE);
   await writeFile(join(outRoot, "App.jsx"), appModule(screens, options));
 
+  // A scaffolded project gets a changed logo with its next build.
+  if (existsSync(join(outRoot, "assets"))) await writeNativeArtwork(outRoot, config, options, log);
+
   log(`Compiled ${screens.length} native screen${screens.length === 1 ? "" : "s"} into ${relative(process.cwd(), outRoot) || outRoot}`);
   log(`Styles flattened: ${styles.size}   Entry: ${options.entry}`);
   if (notes.length) {
@@ -675,6 +678,30 @@ export async function buildNative(config = {}, overrides = {}, log = console.log
   }
 
   return { out: outRoot, screens, styles: [...styles.keys()], notes, options };
+}
+
+/** App icons and splash screen, and the background colours that go with them. */
+async function writeNativeArtwork(root, config, options, log) {
+  const logo = await buildLogo({
+    logo: options.logo ?? config.mobile?.logo,
+    logoBackground: options.logoBackground ?? config.mobile?.logoBackground,
+    public: config.mobile?.public
+  });
+  const ours = await writeAppArtwork(join(root, "assets"), logo, {
+    "icon.png": ["opaque", 1024],
+    "adaptive-icon.png": ["maskable", 1024],
+    "splash.png": ["splash", 2048]
+  }, log);
+
+  const file = join(root, "app.json");
+  if (!existsSync(file)) return;
+  const app = JSON.parse(await readFile(file, "utf8"));
+  const color = logo?.background ?? "#090B14";
+  const places = [["splash.png", app.expo?.splash], ["adaptive-icon.png", app.expo?.android?.adaptiveIcon]]
+    .filter(([name, place]) => ours.includes(name) && place && place.backgroundColor !== color);
+  if (!places.length) return;
+  for (const [, place] of places) place.backgroundColor = color;
+  await writeFile(file, `${JSON.stringify(app, null, 2)}\n`);
 }
 
 /**
@@ -796,15 +823,9 @@ npx expo install @react-native-async-storage/async-storage
   }
 
   const assets = join(root, "assets");
-  await mkdir(assets, { recursive: true });
-  const artwork = {
-    "icon.png": () => noderyxIcon(1024),
-    "adaptive-icon.png": () => noderyxIcon(1024, { maskable: true }),
-    "splash.png": () => noderyxSplash(2048)
-  };
-  for (const [name, draw] of Object.entries(artwork)) {
-    const target = join(assets, name);
-    if (!existsSync(target)) await writeFile(target, draw());
+  if (!existsSync(assets)) {
+    await mkdir(assets, { recursive: true });
+    await writeNativeArtwork(root, config, options, log);
   }
 
   log(`

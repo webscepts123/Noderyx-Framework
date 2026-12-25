@@ -59,9 +59,9 @@ export function registerConsole(app, system, { path, identify }) {
   const page = (context, user, heading, body, status = 200) => {
     const links = entities.filter((entity) => system.records(entity.name, user).scope("read") !== "none")
       .map((entity) => `<a href="${path}/${entity.table}">${e(title(entity.table))}</a>`).join("");
-    return context.text(`<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${e(heading)} — ${e(system.name)}</title><link rel="stylesheet" href="/public/cool.css"></head>
-<body><header class="cool-container cool-nav"><a class="cool-brand" href="${path}"><span class="cool-brand-mark">${e(system.name[0].toUpperCase())}</span><span>${e(title(system.name))}</span></a><nav class="cool-row" aria-label="Records">${links}</nav></header>
-<main class="cool-container cool-stack"><h1>${e(heading)}</h1>${body}</main></body></html>`, status, "text/html; charset=utf-8");
+    return context.text(app.finishHead(`<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${e(heading)} — ${e(system.name)}</title><link rel="stylesheet" href="/public/cool.css"></head>
+<body><header class="cool-container cool-nav"><a class="cool-brand" href="${path}">${app.brandMark(system.name[0].toUpperCase())}<span>${e(title(system.name))}</span></a><nav class="cool-row" aria-label="Records">${links}</nav></header>
+<main class="cool-container cool-stack"><h1>${e(heading)}</h1>${body}</main></body></html>`, context.nonce), status, "text/html; charset=utf-8");
   };
 
   const redirect = (context, target) => {

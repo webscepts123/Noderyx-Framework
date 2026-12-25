@@ -5,6 +5,7 @@ import { extname, join, relative, resolve, sep } from "node:path";
 import { readFile, stat } from "node:fs/promises";
 import { compileFile } from "./compiler.js";
 import { noderyxIcon } from "./icons.js";
+import { injectLogo, logoIcon, LogoSource } from "./logo.js";
 import { Router } from "./router.js";
 import { injectPwa, manifest, pwaOptions, serviceWorker } from "./pwa.js";
 import { envBoolean } from "./config.js";
@@ -200,6 +201,12 @@ export class NoderyxApp {
       description: options.description ?? process.env.SITE_DESCRIPTION,
       ...(typeof options.pwa === "object" ? options.pwa : {})
     });
+    // The site's own logo: public/logo.png, SITE_LOGO, or the `logo` option.
+    this.siteName = process.env.SITE_NAME ?? options.name ?? "Noderyx";
+    this.siteUrl = options.url ?? process.env.SITE_URL ?? process.env.APP_URL ?? null;
+    this.logoSource = new LogoSource({
+      file: options.logo, background: options.logoBackground, publicRoot: this.public, recheck: this.production ? 5000 : 0
+    });
     this.iconCache = new Map();
     this.assetCache = new Map();
     this.viewCache = new Map();
@@ -260,6 +267,33 @@ export class NoderyxApp {
     return this.services.get(name);
   }
   onError(handler) { this.errorHandler = handler; return this; }
+
+  get iconPath() { return this.pwa?.iconPath ?? "/public/icons"; }
+
+  /** The address of the site's logo for use in a page, or null without one. */
+  get logoUrl() {
+    const logo = this.logoSource.current;
+    return logo ? `${this.iconPath}/icon-192.png?v=${logo.version}` : null;
+  }
+
+  /** What every view can use without being passed it. */
+  viewData(data) {
+    return { logo: this.logoUrl, siteName: this.siteName, ...data };
+  }
+
+  /** Add the logo, search, and installable-app tags to a rendered page. */
+  finishHead(html, nonce, { home = false } = {}) {
+    const branded = injectLogo(html, {
+      logo: this.logoSource.current, iconPath: this.iconPath, siteName: this.siteName, siteUrl: this.siteUrl, home, nonce
+    });
+    return this.pwa ? injectPwa(branded, this.pwa, nonce) : branded;
+  }
+
+  /** The mark shown beside the name on pages the framework draws itself. */
+  brandMark(letter) {
+    const logo = this.logoUrl;
+    return logo ? `<img class="cool-brand-logo" src="${escapeHtml(logo)}" alt="">` : `<span class="cool-brand-mark">${escapeHtml(letter)}</span>`;
+  }
 
   async findView(view) {
     if (this.production && this.cache.enabled && this.viewCache.has(view)) {
@@ -370,7 +404,7 @@ export class NoderyxApp {
         return;
       }
       if (this.pwa && url.pathname === this.pwa.manifestPath) {
-        return this.send(response, 200, JSON.stringify(manifest(this.pwa)),
+        return this.send(response, 200, JSON.stringify(manifest({ ...this.pwa, iconVersion: this.logoSource.current?.version })),
           "application/manifest+json; charset=utf-8");
       }
       if (this.pwa && url.pathname === this.pwa.serviceWorkerPath) {
@@ -388,6 +422,8 @@ export class NoderyxApp {
 
       const route = this.router.match(request.method, url.pathname);
       if (!route) {
+        // Browsers and search engines ask for this address without being told.
+        if (url.pathname === "/favicon.ico" && ["GET", "HEAD"].includes(request.method) && await this.sendFavicon(response)) return;
         const allowed = this.router.allowedMethods(url.pathname);
         if (allowed.length) {
           response.baseHeaders.allow = allowed.join(", ");
@@ -458,12 +494,12 @@ export class NoderyxApp {
             throw new Error(`View not found: ${view}${this.viewExtension}`);
           }
           // The CSRF token is always available to views as {{csrfToken}}.
-          let html = await compileFile(viewFile, { ...data, csrfToken: session.csrf });
+          let html = await compileFile(viewFile, { ...this.viewData(data), csrfToken: session.csrf });
           if (!this.production) html = injectLiveReload(html);
           this.send(
             response,
             status,
-            this.pwa ? injectPwa(html, this.pwa, response.locals.nonce) : html,
+            this.finishHead(html, response.locals.nonce, { home: url.pathname === "/" }),
             "text/html; charset=utf-8"
           );
         }
@@ -549,7 +585,7 @@ export class NoderyxApp {
     const serialized = jsonForScriptBlock(data);
     const html = `<!doctype html>
 <html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#090b14"><title>${escapeHtml(title)} | Noderyx</title><link rel="stylesheet" href="/public/cool.css"></head>
-<body class="cool-json-body"><header class="cool-json-nav"><a class="cool-brand" href="/"><span class="cool-brand-mark">N</span><span>Noderyx</span></a><span class="cool-json-path">${escapeHtml(path)}</span><span class="cool-json-http"><i></i>${status}</span></header>
+<body class="cool-json-body"><header class="cool-json-nav"><a class="cool-brand" href="/">${this.brandMark("N")}<span>${escapeHtml(this.logoUrl ? this.siteName : "Noderyx")}</span></a><span class="cool-json-path">${escapeHtml(path)}</span><span class="cool-json-http"><i></i>${status}</span></header>
 <main class="cool-json-shell"><section class="cool-json-heading"><div><span class="cool-eyebrow">Interactive response</span><h1>JSON Explorer</h1></div><div class="cool-json-actions"><button class="cool-btn secondary cool-btn-small" id="json-expand" type="button">Collapse all</button><button class="cool-btn secondary cool-btn-small" id="json-mode" type="button">Raw</button><button class="cool-btn secondary cool-btn-small" id="json-copy" type="button">Copy</button><button class="cool-btn cool-btn-small" id="json-refresh" type="button">Refresh</button></div></section>
 <section class="cool-json-panel"><div class="cool-json-meta"><span>application/json</span><span id="json-size"></span><a href="${escapeHtml(path)}?raw=1">Open raw ↗</a></div><div class="cool-json-tree" id="json-tree" aria-live="polite"></div><pre class="cool-json-raw" id="json-raw" hidden></pre></section><p class="cool-json-toast" id="json-toast" aria-live="polite"></p></main>
 <script type="application/json" id="json-data" nonce="${nonce}">${serialized}</script><script src="/public/json-viewer.js" defer nonce="${nonce}"></script></body></html>`;
@@ -601,11 +637,11 @@ export class NoderyxApp {
       const viewFile = await this.findView(`errors/${status}`)
         ?? await this.findView("errors/500");
       if (viewFile) {
-        const html = await compileFile(viewFile, { status, title: defaults.title, message, details });
+        const html = await compileFile(viewFile, this.viewData({ status, title: defaults.title, message, details }));
         return this.send(
           response,
           status,
-          this.pwa ? injectPwa(html, this.pwa, response.locals?.nonce ?? "") : html,
+          this.finishHead(html, response.locals?.nonce ?? ""),
           "text/html; charset=utf-8"
         );
       }
@@ -737,13 +773,24 @@ export class NoderyxApp {
     return this.sendAsset(response, asset, type);
   }
 
+  /** public/favicon.ico when the project has one, else one made from the logo. */
+  async sendFavicon(response) {
+    const own = await readFile(join(this.public, "favicon.ico")).catch(() => null);
+    const icon = own ?? this.logoSource.current?.favicon();
+    if (!icon) return false;
+    this.sendAsset(response, icon, "image/x-icon");
+    return true;
+  }
+
   generatedIcon(safePath) {
-    if (!this.pwa) return null;
-    const prefix = `${this.pwa.iconPath.replace(/^\/public\//, "")}/`;
+    const logo = this.logoSource.current;
+    if (!this.pwa && !logo) return null;
+    const prefix = `${this.iconPath.replace(/^\/public\//, "")}/`;
     const normalized = safePath.replaceAll("\\", "/");
     if (!normalized.startsWith(prefix)) return null;
 
     const name = normalized.slice(prefix.length);
+    if (logo) return logoIcon(logo, name);
     const draw = GENERATED_ICONS[name];
     if (!draw) return null;
     if (!this.iconCache.has(name)) this.iconCache.set(name, draw());

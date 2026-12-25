@@ -35,6 +35,7 @@ import { explainQa, listQa } from "./qa/knowledge.js";
 import { formatProjectsReport, inspectProjects, projectsMarkdown } from "./qa/projects.js";
 import { createDevQa } from "./qa/watch.js";
 import { describeMatrix, MatrixSystem, matrixTemplate, parseMatrix } from "./matrix.js";
+import { createLogo, DEFAULT_LOGO, logoBackground, logoPath } from "./logo.js";
 import { generateKey, hashPassword } from "./security.js";
 import { runMNodeFrame } from "./mnoderframe-runner.js";
 import { runSeeders } from "./seeders.js";
@@ -1113,14 +1114,17 @@ async function scaffoldProject() {
     meta charset="utf-8"
     meta name="viewport" content="width=device-width, initial-scale=1"
     meta name="robots" content="noindex"
-    title "${status} — {{title}} | Noderyx"
+    title "${status} — {{title}} | {{siteName}}"
     link rel="stylesheet" href="/public/cool.css"
   body
     main.cool-error-page
       section.cool-error-card
         a.cool-brand href="/"
-          span.cool-brand-mark "N"
-          span "Noderyx"
+          if logo
+            img.cool-brand-logo src="{{logo}}" alt="" width="32" height="32"
+          else
+            span.cool-brand-mark "N"
+          span "{{siteName}}"
         span.cool-error-code "${status}"
         span.cool-eyebrow "${label}"
         h1 "{{title}}"
@@ -1136,11 +1140,10 @@ async function scaffoldProject() {
   const frameworkRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
   const localFramework = hasFlag("local") || !frameworkRoot.toLowerCase().includes("node_modules");
   // The generated config imports whatever this version exports, so the range has
-  // to start here. A caret on a 0.x version stops at the next minor, which would
-  // strand the project on today's release; keep minors flowing until 1.0.
+  // to start here. From 1.0 a caret allows every compatible release.
   const frameworkDependency = localFramework
     ? `file:${frameworkRoot.replaceAll("\\", "/")}`
-    : `>=${await frameworkVersion()} <1.0.0`;
+    : `^${await frameworkVersion()}`;
 
   const files = {
     ".vscode/extensions.json": `${JSON.stringify({
@@ -1466,6 +1469,10 @@ LOG_LEVEL=debug
 SITE_NAME="${requested}"
 SITE_URL=http://localhost:3000
 SITE_DESCRIPTION="${profile.description}"
+# Your logo as a PNG, used for icons, shared links, and search engines.
+# Without this, public/logo.png is used if it exists: npx noderyx logo my-logo.png
+# SITE_LOGO=public/logo.png
+# SITE_LOGO_BACKGROUND="#ffffff"
 HOST=0.0.0.0
 PORT=3000
 
@@ -1841,6 +1848,31 @@ export class ${name} extends Model {
 `);
 }
 
+/** `noderyx logo my-logo.png` installs a logo; without a file it reports. */
+async function siteLogo() {
+  const config = await loadOptionalConfig();
+  const publicRoot = config.mobile?.public ?? "public";
+  const [source] = positional();
+  const target = resolve(publicRoot, DEFAULT_LOGO);
+  const path = source ? resolve(source) : logoPath(undefined, publicRoot);
+  if (!path) {
+    console.log("This project uses the default Noderyx icons. Use your own with: noderyx logo my-logo.png");
+    return;
+  }
+  if (!existsSync(path)) throw new Error(`Logo not found: ${path}`);
+  const file = await readFile(path);
+  const logo = createLogo(file, { background: logoBackground() });
+  if (source && path !== target) {
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, file);
+  }
+  console.log(`${source ? "Your logo is now" : "Your logo is"} ${relative(process.cwd(), source ? target : path)} (${logo.width}×${logo.height}, background ${logo.background}).`);
+  if (Math.min(logo.width, logo.height) < 512) console.warn("It is smaller than 512×512, so large icons will look soft.");
+  if (source && process.env.SITE_LOGO && logoPath(undefined, publicRoot) !== target) console.warn(`SITE_LOGO in .env still points to ${process.env.SITE_LOGO}. Remove it to use the new logo.`);
+  if (/^https?:\/\/(localhost|127\.)|^$/.test(process.env.SITE_URL ?? "")) console.warn("Set SITE_URL to your public address, so shared links and search engines can find the logo.");
+  console.log("The website uses it straight away. Rebuild mobile and desktop apps to update theirs.");
+}
+
 const MATRIX_DIRECTORY = "resources/matrix";
 
 async function makeMatrix() {
@@ -2067,6 +2099,8 @@ Noderyx Framework CLI
   noderyx spark:key [--show] [--force]
   noderyx hash <password>
 
+  noderyx logo [my-logo.png]                                       # your logo for icons, sharing, and search
+
   Noderyx Matrix: a whole system from one file (docs/MATRIX.md)
   noderyx make:matrix <name>                                       # resources/matrix/<name>.matrix
   noderyx matrix:check [file...]                                   # find mistakes without starting the app
@@ -2137,6 +2171,7 @@ try {
   else if (command === "make:view" || command === "make:page") await makeView();
   else if (command === "make:model") await makeModel();
   else if (command === "make:migration") await makeMigration();
+  else if (command === "logo") await siteLogo();
   else if (command === "make:matrix") await makeMatrix();
   else if (command === "matrix:check") await matrixCheck();
   else if (command === "matrix:sync") await matrixSync();

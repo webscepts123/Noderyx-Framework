@@ -113,8 +113,8 @@ test("a project installed from npm depends on the version that generated it", as
     const manifest = JSON.parse(await readFile(join(work, "example", "package.json"), "utf8"));
     const range = manifest.dependencies["noderyx-framework"];
     assert.doesNotMatch(range, /^(file|link):/, "a published project cannot point at a local path");
-    // A caret on a 0.x version stops at the next minor, stranding the project.
-    assert.equal(range, `>=${version} <1.0.0`);
+    // An upper bound below the version itself would make npm install fail.
+    assert.equal(range, `^${version}`);
 
     // Every name the config imports has to exist in that runtime.
     const config = await readFile(join(work, "example", "noderyx.config.js"), "utf8");

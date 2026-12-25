@@ -178,6 +178,7 @@ h1, h2, h3, p { margin-top: 0; }
 .cool-footer { border-top: 1px solid var(--cool-border); }
 .cool-footer-inner { display: flex; align-items: center; justify-content: space-between; gap: 2rem; min-height: 7rem; color: var(--cool-muted); font-size: .85rem; }
 .cool-footer-inner p { margin: 0; }
+.cool-brand-logo { width: 2rem; height: 2rem; object-fit: contain; }
 .cool-footer .cool-brand { color: var(--cool-text); }
 
 .cool-error-page { position: relative; display: grid; grid-template-columns: minmax(0, 580px) 1fr; align-items: center; gap: clamp(2rem, 8vw, 8rem); width: min(1100px, calc(100% - 2rem)); min-height: 100vh; margin-inline: auto; padding-block: 3rem; overflow: hidden; }

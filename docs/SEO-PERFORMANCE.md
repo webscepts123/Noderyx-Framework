@@ -32,6 +32,60 @@ NODE_ENV=production
 `SITE_URL` must be the final HTTPS origin without a trailing slash. It is used
 for canonical URLs, `robots.txt`, and `sitemap.xml`.
 
+## Your logo
+
+Give Noderyx one PNG and it makes every picture from it:
+
+```bash
+npx noderyx logo my-logo.png
+```
+
+This checks the file and saves it as `public/logo.png`. Copying it there yourself
+works too. Use a square image of at least 512×512, ideally with a transparent
+background; the limit is 4096×4096 and 10 MB. Export JPG, SVG, or WebP artwork as
+PNG first.
+
+| Where it appears | What Noderyx adds |
+| --- | --- |
+| Browser tab and search results | `<link rel="icon">` and `/favicon.ico` |
+| Phone home screen, installed web app | `apple-touch-icon` and the web app manifest |
+| Links shared on social networks and in chats | `og:image` (1200×630) and `twitter:card` |
+| Google's logo for your organization | `Organization` data on the home page |
+| Your own pages | `{{logo}}`, along with `{{siteName}}` |
+| Mobile and desktop apps | icons and splash screen, at the next build |
+
+`SITE_URL` must be your public address: shared images and search data are left out
+without it. Google and social networks decide for themselves whether and when to
+show a new logo, and can take days or weeks to look again.
+
+**To change the logo**, run the command again or replace the file. The running
+site picks it up within seconds, and new addresses keep browsers from showing the
+old one. Rebuild mobile and desktop apps to update them.
+
+In a view, show the logo with a fallback:
+
+```text
+a.cool-brand href="/"
+  if logo
+    img.cool-brand-logo src="{{logo}}" alt="" width="32" height="32"
+  else
+    span.cool-brand-mark "A"
+  span "{{siteName}}"
+```
+
+Settings, all optional:
+
+| Setting | Meaning |
+| --- | --- |
+| `SITE_LOGO=public/brand.png` | use another file |
+| `SITE_LOGO_BACKGROUND="#ffffff"` | background where one is needed, such as iOS icons and shared images. Noderyx picks a readable one by itself |
+| `noderyx({ logo: false })` | do not use a logo |
+| `mobile.apps.admin.logo` in `noderyx.config.js` | another logo for one mobile app |
+
+Your own pictures always win: a page's own `rel="icon"` or `og:image` tag,
+`public/favicon.ico`, and files such as `public/icons/icon-512.png`. Pages compiled
+to static HTML with `noderyx build` do not get these tags; add them to the view.
+
 ## Page checklist
 
 - Give every page one descriptive `h1` and a unique `title`.

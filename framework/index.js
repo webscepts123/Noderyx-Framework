@@ -84,6 +84,7 @@ export { compileMNodeFrame, parseMNodeFrame } from "./mnoderframe.js";
 export { loadMNodeFrame, runMNodeFrame } from "./mnoderframe-runner.js";
 export { injectPwa, manifest, pwaHead, pwaOptions, serviceWorker } from "./pwa.js";
 export { encodePng, noderyxIcon, noderyxSplash } from "./icons.js";
+export { createLogo, decodePng } from "./logo.js";
 export {
   CAPACITOR_ORIGINS,
   createApiKey,

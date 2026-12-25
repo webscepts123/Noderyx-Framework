@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
-import { noderyxIcon } from "./icons.js";
+import { buildLogo, writeAppArtwork } from "./logo.js";
 import { buildMobile, mobileOptions, webDirectory } from "./mobile.js";
 
 /**
@@ -44,7 +44,7 @@ export const DESKTOP_DEFAULTS = {
 };
 
 // Shared with the mobile block, so one project describes its app once.
-const SHARED_FIELDS = ["appId", "appName", "views", "public", "entry", "apiUrl", "data", "pages", "exclude", "description", "pwa"];
+const SHARED_FIELDS = ["appId", "appName", "views", "public", "entry", "apiUrl", "data", "pages", "exclude", "description", "pwa", "logo", "logoBackground"];
 
 function packageName(appName) {
   return appName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "noderyx-app";
@@ -366,8 +366,7 @@ export async function buildDesktop(config = {}, overrides = {}, log = console.lo
 
   // electron-builder turns one large PNG into .ico and .icns.
   await mkdir(join(root, "build"), { recursive: true });
-  const icon = join(root, "build/icon.png");
-  if (!existsSync(icon)) await writeFile(icon, noderyxIcon(1024));
+  await writeAppArtwork(join(root, "build"), await buildLogo(options.web), { "icon.png": ["icon", 1024] }, log);
 
   log(`Built desktop app with ${pages.length} page${pages.length === 1 ? "" : "s"} and ${assets} asset${assets === 1 ? "" : "s"} into ${relative(process.cwd(), root) || root}`);
   log(`App ID: ${options.appId}   Version: ${version}${options.web.apiUrl ? `   API: ${options.web.apiUrl}` : ""}`);
