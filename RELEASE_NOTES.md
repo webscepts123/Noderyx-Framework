@@ -1,6 +1,6 @@
 # Release 1.0.0
 
-- Noderyx is now stable and no longer labelled experimental.
+- Noderyx is now stable and ready for production.
 - Add Noderyx Matrix: one `.matrix` file describes tables, a validated JSON API, access by role and owner, calculated fields, rules, transactional workflows, and an optional back office. New commands: `make:matrix`, `matrix:check`, and `matrix:sync`. See docs/MATRIX.md.
 - Add SQLite through Node's built-in driver: `--database=sqlite`, `DB_TYPE=sqlite`, and `DB_FILE`.
 - Extend `noderyx qa` to routes, controllers, imports, security settings, and mobile, native, and desktop builds. Add `--run`, `--fix`, `--explain`, `--url`, `--out`, and `qa:projects`. See docs/QA.md.
