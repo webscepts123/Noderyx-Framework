@@ -1,114 +1,288 @@
 import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
-import { extname, join, relative, resolve } from "node:path";
-import { parse } from "./compiler.js";
-import { renderNative } from "./renderers/native.js";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { mobileAppConfig, mobileApps } from "./mobile.js";
+import { display, filesBelow, pathLookup } from "./qa/files.js";
+import { QA_KNOWLEDGE } from "./qa/knowledge.js";
+import { inspectLive } from "./qa/live.js";
+import { inspectPlatforms } from "./qa/platforms.js";
+import { analyse, inspectCode, readManifest, readSources } from "./qa/project.js";
+import { qaDirectory, runtimeIssues } from "./qa/runtime.js";
+import { runProject } from "./qa/run.js";
+import { inspectTemplate, webPolicy } from "./qa/templates.js";
 
 const VIEW_EXTENSIONS = new Set([".noderframe", ".untitled"]);
-
-async function filesBelow(directory) {
-  if (!existsSync(directory)) return [];
-  const files = [];
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const target = join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...await filesBelow(target));
-    else if (entry.isFile() && VIEW_EXTENSIONS.has(extname(target))) files.push(target);
-  }
-  return files;
-}
+export const QA_TARGETS = ["web", "mobile", "native", "desktop"];
+const SEVERITIES = ["error", "warning", "info"];
+const HISTORY_LIMIT = 30;
 
 function routeFor(file, root) {
-  const path = relative(root, file).replaceAll("\\", "/");
+  const path = display(root, file);
   const route = path.slice(0, -extname(path).length);
   return route === "home" || route === "index" ? "" : route;
 }
 
-function lineOf(source, offset) {
-  return source.slice(0, offset).split("\n").length;
+function requestedTargets(target = "auto") {
+  const names = String(target).split(",").map((name) => name.trim().toLowerCase()).filter(Boolean);
+  if (names.includes("auto")) return { requested: new Set(), only: null };
+  if (names.includes("all")) return { requested: new Set(QA_TARGETS), only: null };
+  const unknown = names.find((name) => !QA_TARGETS.includes(name));
+  if (unknown || !names.length) throw new Error(`Unknown QA target: ${unknown ?? target}. Choose: ${QA_TARGETS.join(", ")}, or all`);
+  return { requested: new Set(names), only: new Set(names) };
 }
 
-function inspectMarkup(source, file, routes, mobile = false) {
-  const issues = [];
-  const add = (severity, code, line, message, fix) => issues.push({ severity, code, file, line, message, fix });
-
-  try {
-    const tree = parse(source);
-    if (mobile) {
-      const rendered = renderNative(tree, { route: "qa", scroll: true });
-      for (const note of rendered.notes) add("error", "native-unsupported", 1, note, "Use an element supported by the native renderer.");
-    }
-  } catch (error) {
-    const line = Number(error.message.match(/Line (\d+)/)?.[1] ?? 1);
-    add("error", "template-syntax", line, error.message, "Correct the template syntax or indentation.");
-    return issues;
+/** Folders of views, and which renderers each one has to satisfy. */
+function viewGroups(config, root, requested) {
+  const web = resolve(root, config.views ?? "resources/views");
+  const native = resolve(root, config.native?.views ?? "resources/mobile");
+  const groups = [{ kind: "web", directory: web, mode: "web", required: true }];
+  const apps = mobileApps(config).flatMap((name) => {
+    try { return [resolve(root, mobileAppConfig(config, name).mobile.views)]; } catch { return []; }
+  });
+  for (const directory of [...new Set([...apps, native])]) {
+    if (directory === web) {
+      // One folder for both: hold it to native rules once a native app exists.
+      if (requested.has("native") || existsSync(resolve(root, config.native?.out ?? "native"))) groups[0].mode = "both";
+    } else groups.push({ kind: "native", directory, mode: "native", required: apps.length === 0 });
   }
-
-  if (!mobile) {
-    if (!/^\s*meta\s+name="viewport"/m.test(source)) add("warning", "viewport", 1, "Page has no responsive viewport metadata.", "Add meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" inside head.");
-    if (!/^\s*title(?:\s|$)/m.test(source)) add("warning", "page-title", 1, "Page has no title.", "Add a meaningful title inside head.");
-  }
-
-  for (const match of source.matchAll(/^\s*img\b(.*)$/gm)) {
-    if (!/\balt=/.test(match[1])) add("warning", "image-alt", lineOf(source, match.index), "Image has no alt text.", "Add alt=\"...\"; use alt=\"\" for decorative images.");
-  }
-  for (const match of source.matchAll(/^\s*(?:a|button)\b(.*)$/gm)) {
-    if (!/"[^"\n]+"\s*$/.test(match[1]) && !/\baria-label=/.test(match[1])) {
-      add("warning", "control-name", lineOf(source, match.index), "Interactive control may have no accessible name.", "Add visible text or aria-label.");
-    }
-  }
-  for (const match of source.matchAll(/\bhref="\/([^"?#]*)/g)) {
-    const target = match[1].replace(/\/$/, "");
-    if (target.startsWith("public/") || target.startsWith("api/") || routes.has(target)) continue;
-    add("warning", "view-link", lineOf(source, match.index), `Internal link /${target} has no matching view.`, "Create the view or verify that the server registers this route.");
-  }
-  return issues;
+  return groups;
 }
 
+function ignoreRules(config) {
+  const rules = (config.qa?.ignore ?? []).map(String);
+  return (issue) => rules.some((rule) => {
+    const split = rule.indexOf(":");
+    if (split === -1) return rule === issue.code;
+    return rule.slice(0, split) === issue.code && issue.file.startsWith(rule.slice(split + 1));
+  });
+}
+
+/**
+ * Inspect a project without running it.
+ *
+ *   root     project folder (default: the current one)
+ *   target   "auto", "all", or a list of web, mobile, native, desktop
+ *   syntax   ask Node.js to parse every script (default true)
+ *   url      also visit the running app at this address
+ *   run      start the app, build its mobile and desktop versions, run its tests
+ *   tests    false leaves npm test out of `run`
+ */
 export async function inspectProject(config = {}, options = {}) {
   const root = resolve(options.root ?? process.cwd());
-  const issues = [];
-  const add = (severity, code, file, message, fix) => issues.push({ severity, code, file, line: 1, message, fix });
-  for (const required of ["package.json", "noderyx.config.js", "public/cool.css"]) {
-    if (!existsSync(join(root, required))) add("error", "missing-file", required, `Required file is missing: ${required}`, `Restore or create ${required}.`);
-  }
-  if (!existsSync(join(root, ".env"))) add("warning", "environment", ".env", "No local .env file was found.", "Copy .env.example to .env and generate APP_KEY.");
+  const { requested, only } = requestedTargets(options.target);
+  const found = [];
+  const add = (issue) => found.push(issue);
+  const manifest = await readManifest(join(root, "package.json"));
 
-  const groups = [
-    { kind: "web", directory: config.views ?? "resources/views", mobile: false },
-    { kind: "native", directory: config.native?.views ?? "resources/mobile", mobile: true }
-  ];
-  const seen = new Set();
+  for (const required of ["package.json", "noderyx.config.js", "public/cool.css"]) {
+    if (!existsSync(join(root, required))) add({ severity: "error", code: "missing-file", target: "web", file: required, line: 1, message: `Required file is missing: ${required}`, fix: `Restore or create ${required}.` });
+  }
+
+  const sources = await readSources(root);
+  const analysis = analyse(sources);
+  const publicDirectory = join(root, "public");
+  const publicFiles = await filesBelow(publicDirectory);
+  const packages = config.packages ?? [];
+  const context = {
+    serverRoutes: analysis.routes,
+    // Routes added by computed paths or installed packages cannot be read here.
+    routesComplete: analysis.unresolved === 0 && packages.length === 0,
+    asset: pathLookup(publicFiles.map((file) => display(publicDirectory, file))),
+    headers: webPolicy(config),
+    frameworkPaths: new Set([
+      "/manifest.webmanifest", "/sw.js",
+      ...(sources.some(({ masked }) => /\bregisterMobileUi\s*\(/.test(masked)) ? ["/mobile-studio"] : [])
+    ])
+  };
+
+  const links = [];
   let checkedFiles = 0;
-  for (const group of groups) {
-    const directory = resolve(root, group.directory);
-    if (seen.has(directory)) continue;
-    seen.add(directory);
-    const files = await filesBelow(directory);
+  const claimed = new Set();
+  let webViews = [];
+  for (const group of viewGroups(config, root, requested)) {
+    const folder = display(root, group.directory);
+    const files = (await filesBelow(group.directory, (file) => VIEW_EXTENSIONS.has(extname(file)))).filter((file) => !claimed.has(file));
+    files.forEach((file) => claimed.add(file));
     if (!files.length) {
-      add(group.mobile ? "warning" : "error", "missing-views", relative(root, directory), `No ${group.kind} views were found.`, `Add a .noderframe file under ${relative(root, directory)}.`);
+      if (group.required) add({ severity: group.kind === "native" ? "warning" : "error", code: "missing-views", target: group.kind, file: folder, line: 1, message: `No ${group.kind} views were found.`, fix: `Add a .noderframe file under ${folder}.` });
       continue;
     }
-    const routes = new Set(files.map((file) => routeFor(file, directory)));
+    const views = new Set(files.map((file) => routeFor(file, group.directory)));
+    views.add("");
+    if (group.kind === "web") {
+      webViews = files.map((file) => display(group.directory, file).replace(/\.\w+$/, ""));
+      const supplied = new Map();
+      for (const { view, keys } of analysis.renders) {
+        const known = supplied.get(view);
+        if (keys === null || known === null) supplied.set(view, null);
+        else supplied.set(view, new Set([...(known ?? []), ...keys]));
+      }
+      context.renderKeys = (file) => supplied.get(display(group.directory, join(root, file)).replace(/\.\w+$/, "")) ?? null;
+    }
     for (const file of files) {
-      const display = relative(root, file).replaceAll("\\", "/");
-      issues.push(...inspectMarkup(await readFile(file, "utf8"), display, routes, group.mobile));
+      const result = inspectTemplate(await readFile(file, "utf8"), display(root, file), group.mode, { ...context, views });
+      result.issues.forEach(add);
+      if (group.kind === "web") links.push(...result.links);
       checkedFiles += 1;
     }
   }
-  const counts = { errors: 0, warnings: 0 };
-  for (const issue of issues) counts[issue.severity === "error" ? "errors" : "warnings"] += 1;
-  return { ok: counts.errors === 0, root, checkedFiles, counts, issues };
+
+  await inspectCode({
+    root, config, sources, analysis, publicFiles, add,
+    viewLookup: pathLookup(webViews),
+    viewsDirectory: config.views ?? "resources/views",
+    framework: await import("./index.js"),
+    syntax: options.syntax !== false
+  });
+  const platforms = await inspectPlatforms({ config, root, requested, links, manifest, add });
+
+  const runtime = runtimeIssues(root);
+  runtime.issues.forEach(add);
+  const run = options.run
+    ? await runProject({ root, config, routes: analysis.routes, manifest, requested, tests: options.tests, entry: options.entry, startTimeout: options.startTimeout, add })
+    : null;
+  let live = null;
+  if (options.url) {
+    const { issues, ...summary } = await inspectLive(options.url, { routes: analysis.routes });
+    issues.forEach(add);
+    live = summary;
+  }
+
+  const ignored = ignoreRules(config);
+  const relevant = found.filter((issue) => !only || only.has(issue.target));
+  const issues = relevant.filter((issue) => !ignored(issue))
+    .map((issue) => ({ ...issue, category: QA_KNOWLEDGE[issue.code]?.category ?? "Other" }))
+    .sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
+  const count = (severity) => issues.filter((issue) => issue.severity === severity).length;
+  const counts = { errors: count("error"), warnings: count("warning"), info: count("info") };
+
+  const installed = await readManifest(join(root, "node_modules/noderyx-framework/package.json"))
+    ?? await readManifest(fileURLToPath(new URL("../package.json", import.meta.url)));
+  return {
+    ok: counts.errors === 0,
+    root,
+    project: { name: manifest?.name ?? null, version: manifest?.version ?? null, framework: installed?.version ?? null, node: process.version },
+    checkedFiles,
+    checked: {
+      views: checkedFiles, scripts: sources.length, routes: analysis.routes.length, publicFiles: publicFiles.length,
+      runtimeEvents: runtime.events, platforms: only ? [...only] : ["web", ...platforms.checked],
+      notSetUp: only ? [] : platforms.skipped, live, run
+    },
+    counts,
+    ignored: relevant.length - issues.length,
+    issues
+  };
 }
 
-export function formatQaReport(report) {
-  const lines = [`Noderyx QA — ${report.checkedFiles} template${report.checkedFiles === 1 ? "" : "s"} checked`];
-  if (!report.issues.length) lines.push("✓ No issues found.");
-  for (const issue of report.issues) {
-    const mark = issue.severity === "error" ? "✗" : "!";
-    lines.push(`${mark} ${issue.severity.toUpperCase()} ${issue.code}  ${issue.file}:${issue.line}`);
-    lines.push(`  ${issue.message}`);
-    if (issue.fix) lines.push(`  Fix: ${issue.fix}`);
+const fingerprint = (issue) => [issue.code, issue.file, issue.message.replace(/\d+/g, "#")].join("|");
+
+/**
+ * Compare with the previous run and save this one in .noderyx/qa, so the next
+ * report can say what is new and what was fixed.
+ */
+export async function saveQaRun(report, target = "auto") {
+  const file = join(qaDirectory(report.root), "history.json");
+  let saved = {};
+  try { saved = JSON.parse(await readFile(file, "utf8")) ?? {}; } catch {}
+  // A run for one platform sees fewer issues, so only compare like with like.
+  const previous = saved.last?.[target];
+  const current = [...new Set(report.issues.map(fingerprint))];
+  const changes = Array.isArray(previous)
+    ? { added: current.filter((item) => !previous.includes(item)).length, fixed: previous.filter((item) => !current.includes(item)).length }
+    : null;
+  const runs = [...(Array.isArray(saved.runs) ? saved.runs : []), { at: new Date().toISOString(), target, ...report.counts }].slice(-HISTORY_LIMIT);
+  await writeFile(file, `${JSON.stringify({ last: { ...saved.last, [target]: current }, runs }, null, 2)}\n`);
+  return changes;
+}
+
+function grouped(issues) {
+  const groups = Map.groupBy(issues, (issue) => [issue.severity, issue.code, issue.message, issue.fix].join("|"));
+  return [...groups.values()];
+}
+
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+function resultLine({ counts }) {
+  return `Result: ${counts.errors} error(s), ${counts.warnings} warning(s)${counts.info ? `, ${counts.info} suggestion(s)` : ""}`;
+}
+
+function coverage(checked) {
+  return [
+    plural(checked.views, "view"), plural(checked.scripts, "script"), plural(checked.routes, "route"),
+    plural(checked.publicFiles, "public file"),
+    ...(checked.runtimeEvents ? [plural(checked.runtimeEvents, "recorded event")] : []),
+    ...(checked.live ? [`${plural(checked.live.visited, "live page")} on ${checked.live.origin}`] : [])
+  ].join(", ");
+}
+
+function runLines({ app, builds, tests }) {
+  const lines = [];
+  const opened = app ?? null;
+  if (opened) {
+    lines.push(`Started the app and opened ${plural(opened.visited, "page")}`);
+    if (opened.untested.length) lines.push(`Not opened, because they need a real value or a sign-in: ${opened.untested.slice(0, 5).join(", ")}${opened.untested.length > 5 ? ` (+${opened.untested.length - 5} more)` : ""}`);
   }
-  lines.push(`\nResult: ${report.counts.errors} error(s), ${report.counts.warnings} warning(s)`);
+  const built = builds.filter((item) => item.ok);
+  if (built.length) lines.push(`Built ${built.map((item) => `${item.app ? `${item.app} ` : ""}${item.target} (${plural(item.pages, item.target === "native" ? "screen" : "page")})`).join(", ")}`);
+  if (tests) lines.push(`npm test ${tests}`);
+  return lines;
+}
+
+export function formatQaReport(report, { all = false } = {}) {
+  const { checked } = report;
+  const lines = [`Noderyx QA — ${report.project?.name ?? report.root}`, `Checked ${coverage(checked)} for ${checked.platforms.join(", ")}`];
+  if (checked.notSetUp.length) lines.push(`Not set up yet: ${checked.notSetUp.join(", ")}. Check them anyway with --target=all`);
+  if (checked.run) lines.push(...runLines(checked.run));
+  if (!report.issues.length) lines.push("✓ No issues found.");
+
+  const labels = { error: ["✗", "ERRORS — fix these first"], warning: ["!", "WARNINGS"], info: ["·", "SUGGESTIONS"] };
+  for (const severity of SEVERITIES) {
+    const issues = report.issues.filter((issue) => issue.severity === severity);
+    if (!issues.length) continue;
+    const [mark, heading] = labels[severity];
+    lines.push("", heading);
+    // The same problem in many places is one thing to fix, so say it once.
+    for (const group of grouped(issues)) {
+      const [first] = group;
+      const shown = all ? group : group.slice(0, 3);
+      lines.push(`${mark} ${first.code}  ${shown.map((issue) => `${issue.file}:${issue.line}`).join(", ")}${group.length > shown.length ? ` (+${group.length - shown.length} more)` : ""}`);
+      lines.push(`  ${first.message}`);
+      if (first.fix) lines.push(`  Fix: ${first.fix}`);
+    }
+  }
+  lines.push("", resultLine(report));
+  if (report.changes) lines.push(`Since the last run: ${report.changes.added} new, ${report.changes.fixed} fixed`);
+  const repairs = report.issues.filter((issue) => issue.edit).length;
+  if (repairs) lines.push(`${repairs} can be repaired for you: noderyx qa --fix`);
+  if (report.ignored) lines.push(`${report.ignored} hidden by qa.ignore in noderyx.config.js`);
+  if (report.issues.length) lines.push(`Learn more: noderyx qa --explain=${report.issues[0].code}`);
   return lines.join("\n");
+}
+
+const cell = (value) => String(value).replaceAll("|", "\\|").replaceAll("<", "&lt;").replace(/\s+/g, " ");
+
+export function qaMarkdown(report) {
+  const { project, checked } = report;
+  const lines = [
+    `# QA report: ${project.name ?? "project"}`, "",
+    `${resultLine(report)}. Checked ${coverage(checked)} for ${checked.platforms.join(", ")}.`, "",
+    `Framework ${project.framework ?? "unknown"}, Node.js ${project.node}.`
+  ];
+  for (const [category, issues] of Map.groupBy(report.issues, (issue) => issue.category)) {
+    lines.push("", `## ${category}`, "", "| Severity | Where | Problem | Fix |", "| --- | --- | --- | --- |");
+    for (const group of grouped(issues)) {
+      const [first] = group;
+      lines.push(`| ${first.severity} | ${cell(`${first.file}:${first.line}`)}${group.length > 1 ? ` (+${group.length - 1} more)` : ""} | ${cell(first.message)} | ${cell(first.fix ?? "")} |`);
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** Write a report as JSON, or as Markdown when the name ends in .md. */
+export async function writeQaReport(report, file, markdown = qaMarkdown) {
+  const target = resolve(file);
+  await mkdir(dirname(target), { recursive: true });
+  await writeFile(target, extname(target).toLowerCase() === ".md" ? markdown(report) : `${JSON.stringify(report, null, 2)}\n`);
+  return target;
 }

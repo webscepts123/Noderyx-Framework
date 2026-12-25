@@ -7,7 +7,9 @@ import { compileFile } from "./compiler.js";
 import { noderyxIcon } from "./icons.js";
 import { Router } from "./router.js";
 import { injectPwa, manifest, pwaOptions, serviceWorker } from "./pwa.js";
+import { envBoolean } from "./config.js";
 import { ERROR_COPY, HttpError, errorStatus } from "./errors.js";
+import { createCollector, SLOW_MS } from "./qa/runtime.js";
 import {
   CSRF_COOKIE,
   RateLimiter,
@@ -178,6 +180,10 @@ export class NoderyxApp {
     this.environment = options.environment ?? process.env.NODE_ENV ?? "development";
     this.production = this.environment === "production";
     this.debug = options.debug ?? !this.production;
+    // Records failures in .noderyx/qa for `noderyx qa`. On under the development
+    // server; anywhere else it has to be asked for with QA_COLLECT=true.
+    const collect = options.qa ?? envBoolean("QA_COLLECT", !this.production && envBoolean("NODERYX_DEV_SERVER"));
+    this.qa = collect ? createCollector() : null;
     const cache = options.cache === false ? { driver: "none" } : (options.cache ?? {});
     this.cache = {
       driver: cache.driver ?? "memory",
@@ -389,6 +395,14 @@ export class NoderyxApp {
         }
         throw new HttpError(404, "Page not found");
       }
+      response.locals.route = route.path;
+      if (this.qa) {
+        const started = performance.now();
+        response.once("finish", () => {
+          const elapsed = performance.now() - started;
+          if (elapsed >= SLOW_MS) this.qa.slow(elapsed, { request, route: route.path });
+        });
+      }
 
       const cookies = parseCookies(request.headers.cookie);
       const body = await parseBody(request, this.security.bodyLimit);
@@ -550,6 +564,10 @@ export class NoderyxApp {
     const target = `${request.method ?? "?"} ${(request.url ?? "").slice(0, 200)}`;
     if (status < 500 && error?.expose) console.error(`[Noderyx ${status}] ${target} — ${error.message}`);
     else console.error(`[Noderyx ${status}] ${target}`, error);
+    this.qa?.error(error, {
+      status, request, route: response.locals?.route,
+      frame: stackFrames(error).find((item) => item.application)
+    });
     if (response.headersSent) return response.end();
 
     if (this.errorHandler) {

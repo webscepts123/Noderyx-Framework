@@ -11,15 +11,24 @@ import { componentsOf } from "../components.js";
 
 const CONTAINERS = new Set([
   "html", "body", "main", "section", "article", "header", "footer", "nav",
-  "div", "form", "ul", "ol", "select"
+  "div", "form", "ul", "ol", "select", "aside", "search", "hgroup", "figure",
+  "menu", "dl", "fieldset", "optgroup", "picture", "hr",
+  "table", "thead", "tbody", "tfoot", "tr"
 ]);
 
-const TEXTS = new Set(["h1", "h2", "h3", "p", "span", "strong", "code", "title", "option"]);
+const TEXTS = new Set([
+  "h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "strong", "code", "title", "option",
+  "b", "em", "i", "u", "s", "small", "mark", "del", "ins", "sub", "sup", "kbd",
+  "samp", "var", "abbr", "cite", "q", "dfn", "time", "data", "bdi", "bdo", "output"
+]);
 
 // Rendered as text when they hold only words, and as a container otherwise.
-const FLEXIBLE = new Set(["li", "label"]);
+const FLEXIBLE = new Set([
+  "li", "label", "address", "blockquote", "pre", "figcaption", "dt", "dd",
+  "legend", "caption", "th", "td"
+]);
 
-const SKIPPED = new Set(["head", "meta", "link", "script"]);
+const SKIPPED = new Set(["head", "meta", "link", "script", "noscript", "colgroup", "col", "wbr"]);
 
 export const NATIVE_COMPONENTS = {
   container: "View",

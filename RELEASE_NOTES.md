@@ -1,4 +1,23 @@
-﻿# Release 0.9.0
+# Release 1.0.0
+
+- Add Noderyx Matrix: one `.matrix` file describes tables, a validated JSON API, access by role and owner, calculated fields, rules, transactional workflows, and an optional back office. New commands: `make:matrix`, `matrix:check`, and `matrix:sync`. See docs/MATRIX.md.
+- Add SQLite through Node's built-in driver: `--database=sqlite`, `DB_TYPE=sqlite`, and `DB_FILE`.
+- Extend `noderyx qa` to routes, controllers, imports, security settings, and mobile, native, and desktop builds. Add `--run`, `--fix`, `--explain`, `--url`, `--out`, and `qa:projects`. See docs/QA.md.
+- Report QA errors in the terminal while `npm run dev` is running, and record failed and slow requests locally in `.noderyx/qa`. Turn these off with `--no-qa` and `QA_COLLECT=false`.
+- Support standard HTML elements in views, including tables, media, `details`, `h4`–`h6`, and inline text, with native equivalents where they exist.
+- Name the line of an unsupported element in template errors.
+
+## Migration
+
+No changes are needed when coming from 0.9.0. `noderyx qa` checks more than before, so a CI job that runs it, especially with `--strict`, may report problems it previously missed. Findings can be accepted with `qa.ignore` in noderyx.config.js.
+
+## Known limits
+
+- Matrix does not sign users in and does not support MongoDB.
+- Attribute values in `.noderframe` views are escaped twice, so `&` or a quote inside a placeholder in an attribute shows as an entity.
+- The framework has not had an independent security audit. See docs/SECURITY.md.
+
+# Release 0.9.0
 
 - Require Node.js 26 or newer; align Docker images, publishing, and generated desktop workflows with Node.js 26.
 - Refresh stale CSRF cookies when sessions expire and add hidden CSRF fields to local POST forms in Noderyx views.

@@ -13,6 +13,7 @@ export class Router {
       });
     this.routes.push({
       method: method.toUpperCase(),
+      path,
       regex: new RegExp(`^${pattern}/?$`),
       keys,
       handler
@@ -48,6 +49,7 @@ export class Router {
       if (match) {
         return {
           handler: route.handler,
+          path: route.path,
           params: Object.fromEntries(route.keys.map((key, index) => [
             key,
             decodeURIComponent(match[index + 1])

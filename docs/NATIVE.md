@@ -179,15 +179,16 @@ build. Keep your own code in separate modules.
 
 | `.noderframe` | React Native |
 | --- | --- |
-| `div`, `main`, `section`, `article`, `header`, `footer`, `nav`, `form`, `ul`, `ol` | `View` |
-| `h1`, `h2`, `h3`, `p`, `span`, `strong`, `code` | `Text` |
+| `div`, `main`, `section`, `article`, `aside`, `search`, `hgroup`, `header`, `footer`, `nav`, `form`, `fieldset`, `figure`, `picture`, `ul`, `ol`, `menu`, `dl`, `hr` | `View` |
+| `table`, `thead`, `tbody`, `tfoot`, `tr` | `View`; each `tr` is a row of equal columns |
+| `h1`–`h6`, `p`, `span`, `strong`, `code`, and inline text such as `b`, `em`, `i`, `small`, `mark`, `time` | `Text` |
 | `a` | `Pressable`, `accessibilityRole="link"` |
 | `button` | `Pressable`, `accessibilityRole="button"` |
 | `img` | `Image` with `source={{ uri }}` |
 | `input`, `textarea` | `TextInput` |
-| `li`, `label` | `Text` alone, `View` when they contain elements |
+| `li`, `label`, `blockquote`, `pre`, `figcaption`, `address`, `dt`, `dd`, `legend`, `caption`, `th`, `td` | `Text` alone, `View` when they contain elements |
 | `list` | `FlatList` |
-| `head`, `meta`, `link`, `script` | Skipped |
+| `head`, `meta`, `link`, `script`, `noscript`, `colgroup`, `col`, `wbr` | Skipped |
 
 `aria-label` and `alt` become `accessibilityLabel`, `id` becomes `testID`,
 `type="email"` sets the keyboard, `type="password"` sets `secureTextEntry`, and

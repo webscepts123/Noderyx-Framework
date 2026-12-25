@@ -45,7 +45,7 @@ test("the driver never receives the key that selected it", async () => {
 });
 
 test("connect refuses a database type it cannot drive", async () => {
-  await assert.rejects(connect({ type: "sqlite", host: "127.0.0.1" }), /Unsupported database type: sqlite/);
+  await assert.rejects(connect({ type: "oracle", host: "127.0.0.1" }), /Unsupported database type: oracle/);
 });
 
 test("connect names the field a driver is missing", async () => {

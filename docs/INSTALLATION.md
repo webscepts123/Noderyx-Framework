@@ -38,6 +38,7 @@ npx.cmd noderyx-framework@latest new my-website --no-install
 Choose a database:
 
 ```powershell
+npx.cmd noderyx-framework@latest new sqlite-app --database=sqlite
 npx.cmd noderyx-framework@latest new mysql-app --database=mysql
 npx.cmd noderyx-framework@latest new postgres-app --database=postgres
 npx.cmd noderyx-framework@latest new mongo-app --database=mongo
@@ -103,6 +104,7 @@ node framework/cli.js new my-website --no-install
 Choose a database:
 
 ```powershell
+node framework/cli.js new sqlite-app --database=sqlite
 node framework/cli.js new mysql-app --database=mysql
 node framework/cli.js new postgres-app --database=postgres
 node framework/cli.js new mongo-app --database=mongo

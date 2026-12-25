@@ -15,8 +15,16 @@ export {
   DESKTOP_ORIGIN,
   DESKTOP_TARGETS
 } from "./desktop.js";
-export { connect, mysql, postgres, mongo } from "./database.js";
+export { connect, mysql, postgres, sqlite, mongo } from "./database.js";
 export { Model } from "./model.js";
+export {
+  defineMatrix,
+  describeMatrix,
+  loadMatrix,
+  MatrixError,
+  MatrixSyntaxError,
+  parseMatrix
+} from "./matrix.js";
 export { definePackage, loadPackages } from "./packages.js";
 export { envBoolean, envList, envNumber, loadEnvironment } from "./config.js";
 export { ai, AIClient, AIError } from "./ai.js";
@@ -68,7 +76,10 @@ export {
   NODE_CANDIDATES
 } from "./cpanel.js";
 export { solutionProfile, solutionProfiles } from "./profiles.js";
-export { inspectProject, formatQaReport } from "./qa.js";
+export { inspectProject, formatQaReport, qaMarkdown, saveQaRun, writeQaReport, QA_TARGETS } from "./qa.js";
+export { applyFixes } from "./qa/fix.js";
+export { explainQa, QA_KNOWLEDGE } from "./qa/knowledge.js";
+export { inspectProjects, formatProjectsReport } from "./qa/projects.js";
 export { compileMNodeFrame, parseMNodeFrame } from "./mnoderframe.js";
 export { loadMNodeFrame, runMNodeFrame } from "./mnoderframe-runner.js";
 export { injectPwa, manifest, pwaHead, pwaOptions, serviceWorker } from "./pwa.js";

@@ -1,3 +1,6 @@
+import { mkdir } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+
 function assertConfig(config, fields) {
   for (const field of fields) {
     if (!config[field]) throw new Error(`Missing database configuration: ${field}`);
@@ -76,7 +79,61 @@ export async function mongo(config) {
   };
 }
 
+/**
+ * SQLite through Node's built-in driver: no server and no package to install.
+ * `file` is a path, or ":memory:" for a database that lives with the process.
+ */
+export async function sqlite(config) {
+  assertConfig(config, ["file"]);
+  const { DatabaseSync } = await import("node:sqlite");
+  if (config.file !== ":memory:") await mkdir(dirname(resolve(config.file)), { recursive: true });
+  const database = new DatabaseSync(config.file);
+  database.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
+  if (config.file !== ":memory:") database.exec("PRAGMA journal_mode = WAL;");
+
+  const bindable = (value) => {
+    if (value === undefined) return null;
+    if (typeof value === "boolean") return Number(value);
+    return value instanceof Date ? value.toISOString() : value;
+  };
+  const run = async (sql, values = []) => {
+    const statement = database.prepare(sql);
+    const parameters = values.map(bindable);
+    if (statement.columns().length) return statement.all(...parameters);
+    const { lastInsertRowid, changes } = statement.run(...parameters);
+    return { insertId: Number(lastInsertRowid), affectedRows: Number(changes) };
+  };
+
+  // There is one connection, so anything that ran between BEGIN and COMMIT
+  // would silently join that transaction. Work queues up instead. Inside a
+  // transaction use the connection it hands over: db.query would wait forever.
+  let tail = Promise.resolve();
+  const exclusive = (work) => {
+    const result = tail.then(work);
+    tail = result.catch(() => {});
+    return result;
+  };
+
+  return {
+    kind: "sqlite",
+    query: (sql, values) => exclusive(() => run(sql, values)),
+    transaction: (work) => exclusive(async () => {
+      database.exec("BEGIN IMMEDIATE");
+      try {
+        const result = await work({ query: run });
+        database.exec("COMMIT");
+        return result;
+      } catch (error) {
+        if (database.isTransaction) database.exec("ROLLBACK");
+        throw error;
+      }
+    }),
+    close: () => exclusive(() => database.close())
+  };
+}
+
 export async function connect(config) {
+  if (config.type === "sqlite") return sqlite(config);
   if (config.type === "mysql") return mysql(config);
   if (config.type === "postgres" || config.type === "postgresql") return postgres(config);
   if (config.type === "mongo" || config.type === "mongodb") return mongo(config);

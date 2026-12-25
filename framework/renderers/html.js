@@ -1,14 +1,36 @@
 import { interpolate, resolvePath } from "../interpolate.js";
 import { componentsOf, conditionHolds } from "../components.js";
 
+// Left out on purpose: elements that embed other documents or change how the
+// page resolves URLs (iframe, object, embed, base), and style and svg, whose
+// contents do not follow HTML escaping rules.
 const TAGS = new Set([
-  "html", "head", "body", "title", "meta", "link", "main", "section", "article",
-  "header", "footer", "nav", "div", "span", "h1", "h2", "h3", "p", "a",
-  "button", "form", "label", "input", "textarea", "select", "option", "ul",
-  "ol", "li", "img", "script", "code", "strong"
+  // Document
+  "html", "head", "body", "title", "meta", "link", "script", "noscript",
+  // Sections
+  "main", "section", "article", "aside", "header", "footer", "nav", "search",
+  "address", "hgroup", "div", "h1", "h2", "h3", "h4", "h5", "h6",
+  // Text blocks and lists
+  "p", "blockquote", "pre", "hr", "figure", "figcaption",
+  "ul", "ol", "li", "menu", "dl", "dt", "dd",
+  // Inline text
+  "a", "span", "strong", "b", "em", "i", "u", "s", "small", "mark", "del",
+  "ins", "sub", "sup", "code", "kbd", "samp", "var", "abbr", "cite", "q",
+  "dfn", "time", "data", "bdi", "bdo", "ruby", "rt", "rp", "br", "wbr",
+  // Tables
+  "table", "caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "th", "td",
+  // Forms
+  "form", "fieldset", "legend", "label", "input", "textarea", "select",
+  "optgroup", "option", "datalist", "button", "output", "progress", "meter",
+  // Interactive
+  "details", "summary", "dialog",
+  // Media
+  "img", "picture", "source", "video", "audio", "track", "canvas", "map", "area"
 ]);
 
-const VOID_TAGS = new Set(["meta", "link", "input", "img"]);
+const VOID_TAGS = new Set([
+  "meta", "link", "input", "img", "br", "hr", "wbr", "col", "source", "track", "area"
+]);
 
 export function escapeHtml(value) {
   return String(value)
@@ -21,7 +43,7 @@ export function escapeHtml(value) {
 
 function renderElement(node, context, data, depth, output) {
   if (!TAGS.has(node.tag)) {
-    throw new SyntaxError(`Unsupported HTML tag: ${node.tag}`);
+    throw new SyntaxError(`Line ${node.line}: Unsupported HTML tag: ${node.tag}`);
   }
 
   const attributes = {};
@@ -58,6 +80,14 @@ function renderElement(node, context, data, depth, output) {
   }
   if (!close) {
     throw new SyntaxError(`Line ${node.line}: <${node.tag}> cannot contain child elements`);
+  }
+
+  // Whitespace is visible inside <pre>, so its contents get no added layout.
+  if (node.tag === "pre" || context.preformatted) {
+    const inner = [];
+    renderAll(node.children, { ...context, preformatted: true }, data, 0, inner);
+    output.push(`${indent}${open}${content}${inner.join("")}${close}`);
+    return;
   }
 
   output.push(`${indent}${open}${content}`);

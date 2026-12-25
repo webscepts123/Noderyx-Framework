@@ -38,6 +38,7 @@ public/generated/
 platforms/mobile/www/
 platforms/mobile/*/www/
 storage/mobile-ui/
+storage/*.sqlite*
 platforms/native/
 platforms/desktop/www/
 platforms/desktop/node_modules/

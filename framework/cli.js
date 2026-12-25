@@ -29,7 +29,12 @@ import { migrate, migrationStatus, rollback } from "./migrations.js";
 import { buildMobile, mobileAppConfig, mobileApps, mobileOptions, platformDirectory, webDirectory } from "./mobile.js";
 import { buildNative, initNativeProject } from "./native.js";
 import { solutionProfile, solutionProfiles } from "./profiles.js";
-import { formatQaReport, inspectProject } from "./qa.js";
+import { formatQaReport, inspectProject, saveQaRun, writeQaReport } from "./qa.js";
+import { applyFixes } from "./qa/fix.js";
+import { explainQa, listQa } from "./qa/knowledge.js";
+import { formatProjectsReport, inspectProjects, projectsMarkdown } from "./qa/projects.js";
+import { createDevQa } from "./qa/watch.js";
+import { describeMatrix, MatrixSystem, matrixTemplate, parseMatrix } from "./matrix.js";
 import { generateKey, hashPassword } from "./security.js";
 import { runMNodeFrame } from "./mnoderframe-runner.js";
 import { runSeeders } from "./seeders.js";
@@ -376,9 +381,36 @@ async function runMobileFrame() {
 }
 
 async function qaCheck() {
-  const report = await inspectProject(await loadOptionalConfig());
-  console.log(hasFlag("json") ? JSON.stringify(report, null, 2) : formatQaReport(report));
+  const topic = option("explain", hasFlag("explain") ? "" : undefined);
+  if (topic !== undefined) return console.log(topic ? explainQa(topic) : listQa());
+
+  const target = option("target", "auto");
+  const config = await loadOptionalConfig();
+  if (hasFlag("fix")) {
+    const fixed = await applyFixes(await inspectProject(config, { target, syntax: false }));
+    for (const issue of fixed) console.error(`Repaired ${issue.file}:${issue.line}  ${issue.code}`);
+    if (!fixed.length) console.error("Nothing could be repaired automatically.");
+  }
+  if (hasFlag("run")) console.error("Starting the app, test builds, and tests. This can take a minute...");
+  const report = await inspectProject(config, {
+    target, url: option("url"), run: hasFlag("run"), tests: !hasFlag("no-tests"), entry: option("entry")
+  });
+  if (!hasFlag("no-save")) {
+    // CI checkouts can be read-only, and a report matters more than its history.
+    try { report.changes = await saveQaRun(report, target); } catch (error) { console.warn(`QA history was not saved: ${error.message}`); }
+  }
+  console.log(hasFlag("json") ? JSON.stringify(report, null, 2) : formatQaReport(report, { all: hasFlag("all") }));
+  if (option("out")) console.error(`Report written to ${await writeQaReport(report, option("out"))}`);
   if (!report.ok || (hasFlag("strict") && report.counts.warnings)) process.exitCode = 1;
+}
+
+/** QA over every Noderyx project in the given folders. */
+async function qaProjects() {
+  const folders = positional();
+  const summary = await inspectProjects(folders.length ? folders : ["."], { target: option("target", "auto") });
+  console.log(hasFlag("json") ? JSON.stringify(summary, null, 2) : formatProjectsReport(summary));
+  if (option("out")) console.error(`Report written to ${await writeQaReport(summary, option("out"), projectsMarkdown)}`);
+  if (!summary.ok || (hasFlag("strict") && summary.counts.warnings)) process.exitCode = 1;
 }
 
 async function copyTree(source, destination) {
@@ -765,8 +797,13 @@ async function serve(forceWatch = false) {
     ...process.env,
     HOST: host,
     PORT: String(port),
-    NODE_ENV: process.env.NODE_ENV ?? "development"
+    NODE_ENV: process.env.NODE_ENV ?? "development",
+    // Lets the app record failures for `noderyx qa`. QA_COLLECT=false opts out.
+    NODERYX_DEV_SERVER: "true"
   };
+
+  // Errors show up in this terminal on save, before anyone opens the page.
+  const qa = watch && !hasFlag("no-qa") ? createDevQa(process.cwd()) : null;
 
   let child = null;
   let restarting = false;
@@ -817,11 +854,13 @@ async function serve(forceWatch = false) {
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   process.on("exit", () => {
+    qa?.close();
     if (child) child.kill("SIGKILL");
   });
 
   startChild();
   if (!watch) return;
+  void qa?.check();
 
   let pending = false;
   let debounce = null;
@@ -841,6 +880,7 @@ async function serve(forceWatch = false) {
     restarting = false;
     if (shuttingDown) return;
     startChild();
+    void qa?.check();
     if (pending) {
       pending = false;
       queueRestart();
@@ -1046,8 +1086,8 @@ async function scaffoldProject() {
   }
 
   const database = option("database", "mysql").toLowerCase();
-  if (!["mysql", "postgres", "postgresql", "mongo", "mongodb"].includes(database)) {
-    throw new Error("Database must be mysql, postgres, or mongo");
+  if (!["sqlite", "mysql", "postgres", "postgresql", "mongo", "mongodb"].includes(database)) {
+    throw new Error("Database must be sqlite, mysql, postgres, or mongo");
   }
   const profile = solutionProfile(option("profile", "saas"));
 
@@ -1253,7 +1293,7 @@ export class HomeController extends Controller {
       span.cool-badge "Noderyx Framework"
       h1 "{{siteName}}"
       p.cool-muted "{{description}}"
-    script src="/public/untitled-live.js" defer
+    script src="/public/untitled-live.js" defer=""
 `,
     "resources/mobile/home.noderframe": nativeScreenTemplate("home", "Mobile Home"),
     "resources/mobile/settings.noderframe": nativeScreenTemplate("settings", "Settings"),
@@ -1302,7 +1342,9 @@ export default {
     fallbacks: envBoolean("ANTHROPIC_FALLBACKS", true),
     instructions: process.env.AI_INSTRUCTIONS ?? "Be practical, concise, and honest."
   },
-  database: type.startsWith("post")
+  database: type === "sqlite"
+    ? { type: "sqlite", file: process.env.DB_FILE ?? "storage/database.sqlite" }
+    : type.startsWith("post")
     ? { type: "postgres", connectionString: process.env.DATABASE_URL }
     : type.startsWith("mongo")
       ? { type: "mongo", url: process.env.MONGODB_URL, database: process.env.DB_NAME }
@@ -1418,6 +1460,9 @@ APP_URL=http://localhost:3000
 APP_TIMEZONE=UTC
 APP_LOCALE=en
 LOG_LEVEL=debug
+# Record failed and slow requests in .noderyx/qa for "npm run qa". The development
+# server does this by itself; set true to record in production, false to stop.
+# QA_COLLECT=true
 SITE_NAME="${requested}"
 SITE_URL=http://localhost:3000
 SITE_DESCRIPTION="${profile.description}"
@@ -1459,6 +1504,8 @@ DB_PASSWORD=
 DB_NAME=${requested.replaceAll("-", "_")}
 DB_POOL_MIN=0
 DB_POOL_MAX=10
+# Used when DB_TYPE=sqlite
+DB_FILE=storage/database.sqlite
 DATABASE_URL=postgresql://user:password@localhost:5432/database
 MONGODB_URL=mongodb://localhost:27017
 
@@ -1540,6 +1587,7 @@ public/generated/
 platforms/mobile/www/
 platforms/mobile/*/www/
 storage/mobile-ui/
+storage/*.sqlite*
 platforms/native/
 platforms/desktop/www/
 platforms/desktop/node_modules/
@@ -1646,6 +1694,10 @@ npm run dev
     join(target, "public/untitled-live.js"),
     await readFile(join(frameworkRoot, "public/untitled-live.js"))
   );
+  // The framework adds these to its pages, so without them every page logs a 404.
+  for (const name of ["noderyx-router.js", "error-debug.js"]) {
+    await writeFile(join(target, "public", name), await readFile(join(frameworkRoot, "public", name)));
+  }
   for (const placeholder of [
     "app/Controllers/.gitkeep",
     "app/Commands/.gitkeep",
@@ -1789,6 +1841,53 @@ export class ${name} extends Model {
 `);
 }
 
+const MATRIX_DIRECTORY = "resources/matrix";
+
+async function makeMatrix() {
+  const [requested] = positional();
+  if (!requested) throw new Error("Example: noderyx make:matrix Shop");
+  const name = className(requested);
+  const file = `${name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase()}.matrix`;
+  await generate(resolve(MATRIX_DIRECTORY), file, matrixTemplate(name));
+  console.log(`Next: noderyx matrix:sync creates its tables. Then add this to server.js:
+
+  import { connect, loadMatrix } from "noderyx-framework";
+  const db = await connect(config.database);
+  await loadMatrix(app, "${MATRIX_DIRECTORY}/${file}", { db, console: "/console" });`);
+}
+
+/** The .matrix files named on the command line, or all of the project's. */
+async function matrixModels() {
+  let files = positional();
+  if (!files.length) {
+    const found = existsSync(resolve(MATRIX_DIRECTORY)) ? await readdir(resolve(MATRIX_DIRECTORY)) : [];
+    files = found.filter((name) => name.endsWith(".matrix")).sort().map((name) => `${MATRIX_DIRECTORY}/${name}`);
+  }
+  if (!files.length) throw new Error(`No .matrix files in ${MATRIX_DIRECTORY}. Create one with: noderyx make:matrix Shop`);
+  return Promise.all(files.map(async (file) => ({ file, model: parseMatrix(await readFile(resolve(file), "utf8"), { file }) })));
+}
+
+async function matrixCheck() {
+  for (const { file, model } of await matrixModels()) {
+    const { name, warnings, ...counts } = describeMatrix(model);
+    console.log(`${file} is valid (${name}): ${Object.entries(counts).map(([label, count]) => `${count} ${label}`).join(", ")}`);
+    for (const warning of warnings) console.warn(`  ${file}:${warning.line} ${warning.message}`);
+  }
+}
+
+async function matrixSync() {
+  const models = await matrixModels();
+  await withDatabase(async (db) => {
+    for (const { file, model } of models) {
+      const system = new MatrixSystem(model, db);
+      const { steps, notes } = hasFlag("dry-run") ? await system.plan() : await system.sync();
+      console.log(steps.length ? `${file}: ${hasFlag("dry-run") ? "would run" : "done"}` : `${file}: already up to date`);
+      for (const step of steps) console.log(`  ${step.label}${hasFlag("dry-run") ? `\n    ${step.sql.replaceAll("\n", "\n    ")}` : ""}`);
+      for (const note of notes) console.log(`  note: ${note}`);
+    }
+  });
+}
+
 async function makeMiddleware() {
   const [requested] = positional();
   if (!requested) throw new Error("Example: noderyx make:middleware Authenticate");
@@ -1909,12 +2008,19 @@ function help() {
 Noderyx Framework CLI
 
   noderyx new <project> [--profile=${solutionProfiles.join("|")}] [--database=mysql] [--local] [--no-install]
-  noderyx serve [--watch] [--port=3000] [--host=0.0.0.0]
+  noderyx serve [--watch] [--no-qa] [--port=3000] [--host=0.0.0.0]
   noderyx live [port|auto] [--host=0.0.0.0] [--strict-port]
   noderyx port:check [port] [--host=0.0.0.0]
   noderyx build [views-directory] [output-directory]
   noderyx update [version|tag] [--dry-run] [--no-test]
-  noderyx qa [--json] [--strict]
+
+  Quality checks (web, mobile, native, and desktop)
+  noderyx qa [--target=all|web,mobile,native,desktop] [--strict] [--all]
+             [--run] [--no-tests]                                 # start the app, build the apps, run tests
+             [--fix]                                              # repair what has one right answer
+             [--json] [--out=report.md|report.json] [--url=http://localhost:3000] [--no-save]
+  noderyx qa --explain[=<code>]                                    # why it matters, with an example
+  noderyx qa:projects <folder...> [--out=report.md]                # every Noderyx project in those folders
 
   Shared hosting (cPanel, runs from public_html without Setup Node.js App)
   noderyx cpanel:build [--mode=passenger|proxy|static] [--user=account] [--dir=public_html]
@@ -1961,6 +2067,11 @@ Noderyx Framework CLI
   noderyx spark:key [--show] [--force]
   noderyx hash <password>
 
+  Noderyx Matrix: a whole system from one file (docs/MATRIX.md)
+  noderyx make:matrix <name>                                       # resources/matrix/<name>.matrix
+  noderyx matrix:check [file...]                                   # find mistakes without starting the app
+  noderyx matrix:sync [file...] [--dry-run]                        # create missing tables and columns
+
   noderyx make:controller <name>
   noderyx make:package <name> [--package-name=@scope/name]
   noderyx make:view <name>
@@ -1989,6 +2100,7 @@ try {
   else if (command === "port:check" || command === "port:status") await checkPort();
   else if (command === "build") await build();
   else if (command === "qa" || command === "check") await qaCheck();
+  else if (command === "qa:projects" || command === "qa:collect") await qaProjects();
   else if (command === "cpanel:build" || command === "build:cpanel" || command === "deploy:cpanel") await cpanelBuild();
   else if (command === "cpanel:file" || command === "cpanel:htaccess") await cpanelFile();
   else if (command === "cpanel:deploy-script" || command === "deploy:init" || command === "cpanel:deploy") await cpanelDeployScript();
@@ -2025,6 +2137,9 @@ try {
   else if (command === "make:view" || command === "make:page") await makeView();
   else if (command === "make:model") await makeModel();
   else if (command === "make:migration") await makeMigration();
+  else if (command === "make:matrix") await makeMatrix();
+  else if (command === "matrix:check") await matrixCheck();
+  else if (command === "matrix:sync") await matrixSync();
   else if (command === "make:middleware") await makeMiddleware();
   else if (command === "make:observer") await makeObserver();
   else if (command === "make:command") await makeCommand();

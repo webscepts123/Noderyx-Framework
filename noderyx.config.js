@@ -9,6 +9,9 @@ const aiProvider = aiProviderName === "claude" ? "anthropic" : aiProviderName;
 const usingClaude = aiProvider === "anthropic";
 
 function databaseConfig() {
+  if (databaseType === "sqlite") {
+    return { type: "sqlite", file: process.env.DB_FILE ?? "storage/database.sqlite" };
+  }
   if (databaseType === "postgres" || databaseType === "postgresql") {
     return {
       type: "postgres",

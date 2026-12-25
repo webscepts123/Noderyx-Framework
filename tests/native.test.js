@@ -437,3 +437,19 @@ test("buildNative refuses to emit an app without its entry screen", async (t) =>
 
   await assert.rejects(() => buildNative({}, {}, () => {}), /Entry view not found: home/);
 });
+
+test("tables and inline text map to native widgets, and media is reported", () => {
+  const { source, notes } = renderNative(parse(`div
+  table
+    tr
+      td "One"
+  em "Soft"
+  hr
+  video src="/demo.mp4"`), { route: "home" });
+  assertParses(source, "table screen");
+  assert.match(source, /<View style=\{s\.tr\}>/);
+  assert.match(source, /<Text style=\{s\.td\}>/);
+  assert.match(source, /<Text style=\{s\.em\}>/);
+  assert.match(source, /<View style=\{s\.hr\} \/>/);
+  assert.deepEqual(notes, ["Line 7: <video> has no native equivalent and was skipped."]);
+});

@@ -68,6 +68,19 @@ npx noderyx-framework@latest new shop --profile=ecommerce --database=mysql
 
 Full reference: [installation and project scaffolding](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/INSTALLATION.md).
 
+## New in 1.0.0
+
+- **Noderyx Matrix.** Describe a system in one `.matrix` file and get its
+  tables, API, access grid, rules, workflows, and an optional back office. See
+  the [Matrix guide](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/MATRIX.md).
+- **QA that proves it works.** `npm run qa` now checks routes, controllers,
+  imports, security settings, and app builds. `--run` starts the app and opens
+  its pages, and `--fix` repairs what has one right answer. See
+  [QA checks](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/QA.md).
+- **SQLite.** `--database=sqlite` needs no database server and no package.
+- **More elements in views.** Tables, media, `details`, `h4`–`h6`, inline text,
+  and other standard HTML elements, with native equivalents where they exist.
+
 ## New in 0.8.0
 
 - **Windows and macOS apps.** `npm run desktop:init` packages the same views
@@ -163,9 +176,10 @@ Details: [deployment/README.md](https://github.com/webscepts123/Noderyx-Framewor
 | Templates | `.noderframe` indentation syntax, conditions, loops, components, one tree rendered to HTML or native | [language](#the-noderframe-language) |
 | Styling | `cool.css`, a responsive design system with no build step | [Cool.css](#coolcss) |
 | Backend | Routing, middleware, controllers, models, observers, JSON APIs, custom commands | [backend](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/BACKEND.md) |
-| Databases | MySQL, PostgreSQL, MongoDB adapters, migrations, seeders | [databases](#databases) |
+| Matrix | Describe a system in one `.matrix` file: tables, API, access grid, rules, workflows, and a back office | [Noderyx Matrix](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/MATRIX.md) |
+| Databases | MySQL, PostgreSQL, SQLite, MongoDB adapters, migrations, seeders | [databases](#databases) |
 | Security | App key signing, CSRF, sessions, rate limiting, CORS, API keys, security profiles | [security](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/SECURITY.md) |
-| Quality audit | `npm run qa` checks templates, viewport metadata, titles, image alt text, accessible control names, internal links, and native-renderer support. `--strict` fails on warnings, `--json` for CI | [QA checks](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/QA.md) |
+| Quality audit | `npm run qa` checks views, routes, controllers, imports, security settings, accessibility, and mobile, native, and desktop builds, and reports failures recorded while the app ran. `--strict` fails on warnings, `--json` for CI | [QA checks](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/QA.md) |
 | Mobile | Android and iOS from the same views, either real platform widgets or a packaged web build | [native](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/NATIVE.md), [mobile](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/MOBILE.md) |
 | Desktop | Windows installers and macOS apps from the same views, packaged with Electron | [desktop](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/DESKTOP.md) |
 | AI | Provider-neutral client for Claude and OpenAI, wired into the service container | [AI setup](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/AI.md) |
@@ -263,14 +277,19 @@ See [live development and custom ports](https://github.com/webscepts123/Noderyx-
 
 To create a project of your own instead, see [Install](#install) above.
 
-Run the built-in lightweight QA audit at any time:
+Run the built-in QA audit at any time. It has no extra packages to install:
 
 ```powershell
-npm run qa
+npm run qa                             # web, plus any app you have set up
+npm run qa -- --target=all             # web, mobile, native, and desktop
+npm run qa -- --run                    # start the app, build the apps, run the tests
+npm run qa -- --fix                    # repair what has one right answer
+npm run qa -- --explain=csrf-exempt    # why a finding matters, with an example
 ```
 
-It reports template, accessibility, responsive, link, configuration, and native
-compatibility issues without starting the server. See [QA checks](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/QA.md).
+It names the file, the line, and the fix for broken links, missing views and
+actions, unsafe settings, accessibility gaps, and app builds that would fail. It
+also lists requests that failed while you were developing. See [QA checks](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/QA.md).
 
 High-security deployments can opt into bounded requests, strict sessions,
 HTTPS enforcement, hardened headers, scoped API keys, request correlation, and
@@ -437,6 +456,40 @@ noderyx desktop:workflow             # build both on GitHub Actions
 
 See [desktop apps](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/DESKTOP.md).
 
+## Noderyx Matrix
+
+Describe a whole system once instead of writing a migration, model, controller,
+validation, and permission checks for each feature:
+
+```text
+entity Order
+  product -> Product required
+  quantity integer required min:1
+  total money = quantity * product.price
+
+  rule quantity <= product.stock "There is not enough stock"
+
+  flow status
+    pay: pending -> paid by staff
+      product.stock -= quantity
+
+  access       read  create  update  delete
+    staff      all   yes     all     -
+    customer   own   yes     own     -
+```
+
+```bash
+npm run noderyx -- make:matrix Shop      # resources/matrix/shop.matrix
+npm run noderyx -- matrix:check          # find mistakes, with line numbers
+npm run noderyx -- matrix:sync           # create missing tables and columns
+```
+
+```js
+await loadMatrix(app, "resources/matrix/shop.matrix", { db, console: "/console" });
+```
+
+See the [Matrix guide](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/MATRIX.md).
+
 ## Framework commands
 
 Noderyx Framework includes its own command tool, similar to Laravel Artisan. Inside this
@@ -457,7 +510,8 @@ npm run noderyx -- editor:install        # file icons and syntax for VS Code
 **Quality and security**
 
 ```bash
-npm run qa                               # audit templates, config, and env
+npm run qa                               # audit code, views, config, and app builds
+npm run noderyx -- qa:projects ../sites  # audit every project in a folder
 npm run noderyx -- qa --strict --json    # non-zero exit on warnings, machine readable
 npm run noderyx -- spark:key             # forge APP_KEY
 npm run noderyx -- hash "my password"    # password hash for seeding an admin
@@ -570,6 +624,27 @@ html lang="en"
 This becomes standard HTML. The language intentionally stays small so browsers
 still receive accessible, debuggable HTML.
 
+### Supported elements
+
+| Group | Elements |
+| --- | --- |
+| Document | `html` `head` `body` `title` `meta` `link` `script` `noscript` |
+| Sections | `main` `section` `article` `aside` `header` `footer` `nav` `search` `address` `hgroup` `div` `h1`–`h6` |
+| Blocks and lists | `p` `blockquote` `pre` `hr` `figure` `figcaption` `ul` `ol` `li` `menu` `dl` `dt` `dd` |
+| Inline text | `a` `span` `strong` `b` `em` `i` `u` `s` `small` `mark` `del` `ins` `sub` `sup` `code` `kbd` `samp` `var` `abbr` `cite` `q` `dfn` `time` `data` `bdi` `bdo` `ruby` `rt` `rp` `br` `wbr` |
+| Tables | `table` `caption` `colgroup` `col` `thead` `tbody` `tfoot` `tr` `th` `td` |
+| Forms | `form` `fieldset` `legend` `label` `input` `textarea` `select` `optgroup` `option` `datalist` `button` `output` `progress` `meter` |
+| Interactive | `details` `summary` `dialog` |
+| Media | `img` `picture` `source` `video` `audio` `track` `canvas` `map` `area` |
+
+`iframe`, `object`, `embed`, `base`, `style`, and `svg` are left out on
+purpose. Using any other element is an error; `npm run qa` finds them before a
+visitor does. Children of `pre` are written without added line breaks or
+indentation, because whitespace is visible there.
+
+Native apps support fewer elements; see the
+[element mapping](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/NATIVE.md#element-mapping).
+
 ### Conditions, loops, and components
 
 ```text
@@ -654,6 +729,17 @@ continue to receive an unchanged JSON response.
 
 Drivers are optional dependencies and are loaded only for the selected database.
 Keep credentials in environment variables.
+
+### SQLite
+
+Built into Node.js: no server and no package to install.
+
+```js
+import { sqlite } from "./framework/index.js";
+
+const db = await sqlite({ file: "storage/database.sqlite" });
+const users = await db.query("SELECT * FROM users WHERE id = ?", [id]);
+```
 
 ### MySQL
 
