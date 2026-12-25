@@ -6,6 +6,7 @@
 - Report QA errors in the terminal while `npm run dev` is running, and record failed and slow requests locally in `.noderyx/qa`. Turn these off with `--no-qa` and `QA_COLLECT=false`.
 - Support standard HTML elements in views, including tables, media, `details`, `h4`–`h6`, and inline text, with native equivalents where they exist.
 - Name the line of an unsupported element in template errors.
+- Require mysql2 3.27 or newer, which fixes a SQL injection advisory (GHSA-f763-mv98-7rv9).
 
 ## Migration
 

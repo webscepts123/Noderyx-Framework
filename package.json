@@ -90,7 +90,7 @@
   "license": "MIT",
   "optionalDependencies": {
     "mongodb": "^6.17.0",
-    "mysql2": "^3.14.1",
+    "mysql2": "^3.27.0",
     "pg": "^8.16.0"
   },
   "engines": {
