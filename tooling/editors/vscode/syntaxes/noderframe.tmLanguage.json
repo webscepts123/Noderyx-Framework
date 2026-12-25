@@ -3,7 +3,7 @@
   "scopeName": "source.noderframe",
   "patterns": [
     { "name": "comment.line.double-slash.noderframe", "match": "//.*$" },
-    { "name": "keyword.control.noderframe", "match": "^\\s*(if|else if|else|for|list|component)\\b" },
+    { "name": "keyword.control.noderframe", "match": "^\\s*(if|else if|else|for|list|component|layout|include|slot|fill)\\b" },
     { "name": "variable.other.noderframe", "begin": "\\{\\{", "end": "\\}\\}" },
     { "name": "string.quoted.double.noderframe", "begin": "\"", "end": "\"" },
     { "name": "entity.name.tag.noderframe", "match": "^\\s*[A-Za-z][\\w-]*" },

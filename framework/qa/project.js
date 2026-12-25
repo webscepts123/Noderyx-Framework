@@ -6,7 +6,7 @@ import { availableParallelism } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { display, filesBelow, lineOf, pathLookup } from "./files.js";
-import { collectConstants, findActions, findClasses, findExports, findImports, findRenders, findRoutes, scan } from "./javascript.js";
+import { collectConstants, findActions, findClasses, findExports, findImports, findRenders, findRoutes, findShares, scan } from "./javascript.js";
 import { routeMatches, shadows } from "./routes.js";
 
 const CODE_FOLDERS = ["app", "routes", "src", "lib", "config", "database", "packages"];
@@ -49,6 +49,7 @@ export function analyse(sources) {
   const routes = [];
   const renders = [];
   const actions = [];
+  const shared = [];
   const classes = new Map();
   let unresolved = 0;
 
@@ -61,8 +62,9 @@ export function analyse(sources) {
     for (const item of source.classes) classes.set(item.name, item);
     renders.push(...findRenders(source, constants, source.classes).map(at));
     actions.push(...findActions(source).map(at));
+    shared.push(...findShares(source));
   }
-  return { constants, routes, renders, actions, classes, unresolved };
+  return { constants, routes, renders, actions, shared, classes, unresolved };
 }
 
 function checkRoutes({ routes }, add) {

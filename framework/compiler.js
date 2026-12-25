@@ -1,4 +1,5 @@
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
+import { loadTemplate } from "./layouts.js";
 import { renderHtml } from "./renderers/html.js";
 
 /**
@@ -67,7 +68,33 @@ function parseIteration(source, line, type) {
   return { item: match[1], index: match[2] ?? null, source: match[3] };
 }
 
+/**
+ *   layout "layouts/main" title="Home"     the document around this page
+ *   include "partials/header" active="home"  another file's content, here
+ *   slot / slot name                       where a page's content goes
+ *   fill name                              content for a named slot
+ */
+function parseJoin(type, rest, line) {
+  if (type === "slot" || type === "fill") {
+    const name = rest.match(/^"?([A-Za-z][\w-]*)"?$/)?.[1] ?? null;
+    if (rest ? !name : type === "fill") throw new SyntaxError(`Line ${line}: expected "${type} name", found: ${type} ${rest}`.trimEnd());
+    return { type, name, children: [], line };
+  }
+
+  const [first = "", ...tokens] = tokenize(rest);
+  const { attributes, text } = parseAttributes(tokens);
+  if (!first || /^[\w:-]+=/.test(first) || text) {
+    throw new SyntaxError(`Line ${line}: expected ${type} "folder/file" name="value", found: ${type} ${rest}`.trimEnd());
+  }
+  const invalid = Object.keys(attributes).find((name) => !/^[A-Za-z_]\w*$/.test(name));
+  if (invalid) throw new SyntaxError(`Line ${line}: a variable name takes letters, numbers, and underscores, found: ${invalid}`);
+  return { type, name: first.replace(/^"|"$/g, ""), props: attributes, children: [], line };
+}
+
 function parseStatement(source, line) {
+  const join = source.match(/^(layout|include|slot|fill)(?:\s+(.*))?$/);
+  if (join) return parseJoin(join[1], (join[2] ?? "").trim(), line);
+
   const keyword = source.match(/^(if|else if|else|for|list|component)\b\s*(.*)$/);
 
   if (keyword) {
@@ -172,6 +199,10 @@ export function parse(source) {
 
     open.length = depth;
     const node = parseStatement(raw.trim(), index + 1);
+    const parent = depth ? open[depth - 1] : null;
+    if (parent?.type === "layout" || parent?.type === "include") {
+      throw new SyntaxError(`Line ${index + 1}: nothing can be indented under ${parent.type}; ${parent.type === "layout" ? "start the page's content at the left edge" : "pass values as name=\"value\""}`);
+    }
     append(depth === 0 ? roots : open[depth - 1].children, node);
     open.push(node);
   }
@@ -203,19 +234,39 @@ export function compile(source, data = {}) {
 // data. Production templates are immutable for the process lifetime; in
 // development an mtime check preserves instant edits without reparsing steady
 // traffic. The cap protects tiny servers from unbounded memory use.
+// A view is cached with its layout and included files, so editing any of them
+// refreshes every page that uses it.
 const fileCache = new Map();
 const FILE_CACHE_LIMIT = 256;
 
-export async function compileFile(file, data = {}) {
+async function unchanged({ files }) {
+  const times = await Promise.all(files.map(({ file }) => stat(file).then((info) => info.mtimeMs, () => null)));
+  return times.every((time, index) => time === files[index].mtimeMs);
+}
+
+/**
+ * Render a view file as HTML.
+ *
+ *   root   the views folder, where layout and include names start
+ *          (default: the folder of the file)
+ *   cache  false reads the files again, for builds
+ */
+export async function compileFile(file, data = {}, { root, cache = true } = {}) {
   const production = process.env.NODE_ENV === "production";
-  let cached = fileCache.get(file);
-  if (!cached || (!production && cached.mtimeMs !== (await stat(file)).mtimeMs)) {
-    const info = production ? null : await stat(file);
-    cached = { tree: parse(await readFile(file, "utf8")), mtimeMs: info?.mtimeMs };
-    if (fileCache.size >= FILE_CACHE_LIMIT) fileCache.delete(fileCache.keys().next().value);
-    fileCache.set(file, cached);
+  const key = `${file}\n${root ?? ""}`;
+  let template = cache ? fileCache.get(key) : null;
+  if (!template || (!production && !await unchanged(template))) {
+    template = await loadTemplate(file, { root });
+    if (cache) {
+      if (fileCache.size >= FILE_CACHE_LIMIT) fileCache.delete(fileCache.keys().next().value);
+      fileCache.set(key, template);
+    }
   }
-  return renderHtml(cached.tree, data);
+  try {
+    return renderHtml(template.tree, data);
+  } catch (error) {
+    throw template.explainError(error);
+  }
 }
 
 export function clearCompilerCache() {

@@ -2,6 +2,7 @@
 
 - Noderyx is now stable and ready for production.
 - Add Noderyx Matrix: one `.matrix` file describes tables, a validated JSON API, access by role and owner, calculated fields, rules, transactional workflows, and an optional back office. New commands: `make:matrix`, `matrix:check`, and `matrix:sync`. See docs/MATRIX.md.
+- Add optional layouts. A view can start with `layout "layouts/main" title="Home"` and hold only its own content, while the header and footer live in separate files added with `include`. Variables on those lines reach every connected file, `slot` and `fill` place content, and `app.share` gives a variable to every page. Layouts work on the server and in static, mobile, and native builds. New commands: `make:layout` and `make:view --layout`. Existing views need no changes. See docs/LAYOUTS.md.
 - Use the site's own logo. `noderyx logo my-logo.png`, or a `public/logo.png` file, now supplies the browser icon, `/favicon.ico`, installed-app icons, the image for shared links, the organization logo for search engines, and mobile, native, and desktop icons and splash screens. Views can use `{{logo}}` and `{{siteName}}`. See docs/SEO-PERFORMANCE.md.
 - Stop adding the default Noderyx icon to pages that declare their own.
 - Fix the version range written into new projects, so they install 1.0 and later compatible releases.

@@ -115,6 +115,24 @@ function renderLoop(node, context, data, depth, output) {
   }
 }
 
+/** A prop that is exactly one placeholder passes the value itself, so objects and arrays survive. */
+function resolveProps(props, data) {
+  return Object.fromEntries(Object.entries(props).map(([name, value]) => {
+    const whole = value.match(/^\{\{\s*([\w.]+)\s*\}\}$/);
+    return [name, whole ? resolvePath(data, whole[1]) : interpolate(value, data)];
+  }));
+}
+
+/**
+ * Content with variables of its own, from a `layout` or `include` line. A
+ * layout saves the page's scope so the page's content can go back to it.
+ */
+function renderWith(node, context, data, depth, output) {
+  const scope = node.restore ? data[node.restore] : { ...data, ...resolveProps(node.props, data) };
+  if (node.save) scope[node.save] = scope;
+  renderAll(node.children, context, scope, depth, output);
+}
+
 function renderUse(node, context, data, depth, output) {
   const definition = context.components.get(node.name);
   if (!definition) {
@@ -124,14 +142,10 @@ function renderUse(node, context, data, depth, output) {
     throw new SyntaxError(`Line ${node.line}: component ${node.name} renders itself`);
   }
 
-  // Props are resolved in the caller's scope. A prop that is exactly one
-  // placeholder passes the value itself, so objects and arrays survive.
+  // Props are resolved in the caller's scope.
   const scope = {};
   for (const parameter of definition.params) scope[parameter] = undefined;
-  for (const [name, value] of Object.entries(node.props)) {
-    const whole = value.match(/^\{\{\s*([\w.]+)\s*\}\}$/);
-    scope[name] = whole ? resolvePath(data, whole[1]) : interpolate(value, data);
-  }
+  Object.assign(scope, resolveProps(node.props, data));
   if (node.text) scope.children = interpolate(node.text, data);
 
   const nested = { ...context, stack: [...context.stack, node.name] };
@@ -143,7 +157,10 @@ function renderAll(nodes, context, data, depth, output) {
     if (node.type === "if") renderBranch(node, context, data, depth, output);
     else if (node.type === "each" || node.type === "list") renderLoop(node, context, data, depth, output);
     else if (node.type === "use") renderUse(node, context, data, depth, output);
+    else if (node.type === "with") renderWith(node, context, data, depth, output);
+    else if (node.type === "slot") renderAll(node.children, context, data, depth, output);
     else if (node.type === "component") continue;
+    else if (node.type !== "element") throw new SyntaxError(`Line ${node.line}: ${node.type} needs the other view files; render this view by name or with compileFile`);
     else renderElement(node, context, data, depth, output);
   }
 }

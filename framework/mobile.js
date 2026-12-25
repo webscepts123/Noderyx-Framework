@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve } from "node:path";
-import { compile } from "./compiler.js";
+import { compileFile } from "./compiler.js";
+import { pagesOnly } from "./layouts.js";
 import { buildLogo, logoPath, writeAppArtwork } from "./logo.js";
 import { injectPwa, manifest, pwaOptions, serviceWorker } from "./pwa.js";
 import { compileMNodeFrame } from "./mnoderframe.js";
@@ -304,7 +305,7 @@ export async function compileMobilePages(options, { data = {} } = {}) {
     throw new Error(`Views directory not found: ${viewsRoot}`);
   }
 
-  const viewFiles = await collectFiles(viewsRoot, (file) => VIEW_EXTENSIONS.includes(extname(file)));
+  const viewFiles = await pagesOnly(await collectFiles(viewsRoot, (file) => VIEW_EXTENSIONS.includes(extname(file))), viewsRoot);
   if (!viewFiles.length) throw new Error(`No .noderframe views found in ${viewsRoot}`);
 
   // Prefer .noderframe when a legacy .untitled file shares the same name.
@@ -327,7 +328,7 @@ export async function compileMobilePages(options, { data = {} } = {}) {
     // The bundle holds the icons under fixed names, drawn from the logo.
     const logo = logoPath(options.logo, options.public) ? "/public/icons/icon-192.png" : null;
     const pageData = { logo, siteName: options.appName, ...options.data, ...data, ...(options.pages[route] ?? {}) };
-    const compiled = compile(await readFile(file, "utf8"), pageData);
+    const compiled = await compileFile(file, pageData, { root: viewsRoot, cache: false });
     const bundled = rewriteForBundle(compiled, routes, options.entry, options.apiUrl);
 
     // The bundle's policy forbids inline scripts, so the boot code that would

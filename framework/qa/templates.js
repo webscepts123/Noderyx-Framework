@@ -1,4 +1,3 @@
-import { parse } from "../compiler.js";
 import { componentsOf } from "../components.js";
 import { HTML_TAGS, VOID_TAGS } from "../renderers/html.js";
 import { renderNative } from "../renderers/native.js";
@@ -146,12 +145,13 @@ function inspectWebNode({ node, ancestors, add, context }) {
 function inspectPage({ elements, tree, add, file }) {
   const all = (tag) => elements.filter(({ node }) => node.tag === tag);
   const metas = all("meta").map(({ node }) => node.attributes);
-  if (!metas.some((meta) => meta.name === "viewport")) {
-    add("warning", "viewport", 1, "Page has no responsive viewport metadata.", "Add meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" inside head.");
-  }
-  if (!all("title").length) add("warning", "page-title", 1, "Page has no title.", "Add a meaningful title inside head.");
-
   const html = all("html")[0]?.node;
+  const top = html?.line ?? 1; // in a layout, when the page has one
+  if (!metas.some((meta) => meta.name === "viewport")) {
+    add("warning", "viewport", top, "Page has no responsive viewport metadata.", "Add meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" inside head.");
+  }
+  if (!all("title").length) add("warning", "page-title", top, "Page has no title.", "Add a meaningful title inside head.");
+
   if (html && !html.attributes.lang) add("info", "html-lang", html.line, "The page does not declare its language.", "Use html lang=\"en\" (or the language of the page).");
   const hidden = metas.some((meta) => meta.name === "robots" && /noindex/.test(meta.content ?? ""));
   if (!hidden && !/(^|\/)errors\//.test(file) && !metas.some((meta) => meta.name === "description")) {
@@ -184,23 +184,44 @@ function inspectNative(tree, elements, add, separate) {
 }
 
 /**
- * Inspect one view.
+ * Inspect one page, together with its layout and included files. Findings name
+ * the file they are in, which may be a layout shared with other pages.
  *
+ *   template from loadTemplate, or { error } when it could not be read
  *   mode     "web", "native", or "both" when one folder serves both
  *   context  routes, public files, and policy shared by the whole project
  */
-export function inspectTemplate(source, file, mode, context) {
+export function inspectTemplate(template, file, mode, context) {
   const issues = [];
   const links = [];
   const web = mode !== "native";
   const add = (severity, code, line, message, fix, target = web ? "web" : "native", edit = undefined) => {
-    issues.push({ severity, code, target, file, line, message, fix, ...(edit ? { edit } : {}) });
+    const place = template.locate(line);
+    issues.push({
+      severity, code, target, file: place.page ? file : context.viewFile(place.label), line: place.line,
+      message: template.explain(message), fix, ...(edit ? { edit } : {})
+    });
   };
+  const unreadable = (error) => {
+    const problem = error.code === "missing-layout"
+      ? { code: "missing-layout", fix: "Create the file in the views folder or correct the name." }
+      : { code: "template-syntax", fix: "Correct the template syntax or indentation." };
+    issues.push({
+      severity: "error", ...problem, target: web ? "web" : "native",
+      file: error.view ? context.viewFile(error.view) : file,
+      line: error.line ?? Number(error.message.match(/Line (\d+)/)?.[1] ?? 1),
+      message: error.message
+    });
+    return { issues, links };
+  };
+  if (template.error) return unreadable(template.error);
 
-  const lines = source.replaceAll("\t", "  ").split(/\r?\n/);
-  let tree;
+  const { tree, lines } = template;
   try {
-    tree = parse(source);
+    for (const { name, line } of template.references) {
+      const found = context.viewName(name);
+      if (found.status === "case") add("error", "filename-case", line, `"${name}" is saved as ${found.actual}. It works on Windows and macOS and fails on a Linux server.`, `Use the exact name: ${found.actual}`, undefined, { from: name, to: found.actual });
+    }
     const nodes = [];
     walk(tree, (node, ancestors, branches) => nodes.push({ node, ancestors, branches }));
     const elements = nodes.filter(({ node }) => node.type === "element");
@@ -264,7 +285,8 @@ export function inspectTemplate(source, file, mode, context) {
           continue;
         }
         const target = path.replace(/^\/|\/$/g, "");
-        links.push({ file, line, path, tag: node.tag });
+        const place = template.locate(line);
+        links.push({ file: place.page ? file : context.viewFile(place.label), line: place.line, path, tag: node.tag });
         const known = (web && context.serverRoutes.some((route) => route.method === "GET" && routeMatches(route.path, path)))
           || context.views.has(target) || (web && context.frameworkPaths.has(path));
         if (!known) {
@@ -276,14 +298,15 @@ export function inspectTemplate(source, file, mode, context) {
     }
 
     // Placeholders whose value no render call supplies.
-    const known = new Set(["csrfToken", "children", "logo", "siteName"]);
+    const known = new Set(["csrfToken", "children", "logo", "siteName", ...context.shared]);
     for (const { node } of nodes) {
       if (node.type === "each" || node.type === "list") known.add(node.item).add(node.index);
       if (node.type === "component") node.params.forEach((name) => known.add(name));
-      if (node.type === "use") Object.keys(node.props).forEach((name) => known.add(name));
+      if (node.type === "use" || node.type === "with") Object.keys(node.props).forEach((name) => known.add(name));
       if (node.test) known.add(node.test.path.split(".")[0]); // guarded on purpose
     }
-    const supplied = web ? context.renderKeys?.(file) : null;
+    const supplied = web && !context.shared.includes(null) ? context.renderKeys?.(file) : null;
+    const layoutLine = nodes.find(({ node }) => node.type === "with" && node.save)?.node.line ?? 1;
     if (supplied) {
       const reported = new Set();
       for (const { node } of nodes) {
@@ -292,14 +315,17 @@ export function inspectTemplate(source, file, mode, context) {
         for (const name of used) {
           if (known.has(name) || supplied.has(name) || reported.has(name)) continue;
           reported.add(name);
+          const place = template.locate(node.line);
+          if (!place.page) {
+            add("warning", "undefined-data", layoutLine, `${place.label} uses {{${name}}}, but this page never gives it a value, so it shows nothing.`, `Add ${name}="..." to the layout or include line, pass it to render(), or give it to every page with app.share("${name}", ...).`);
+            continue;
+          }
           add("warning", "undefined-data", node.line, `{{${name}}} is never passed to this view, so it shows nothing.`, `Pass ${name} in the data given to render(), or remove it from the view.`);
         }
       }
     }
   } catch (error) {
-    const line = Number(error.message.match(/Line (\d+)/)?.[1] ?? 1);
-    add("error", "template-syntax", line, error.message, "Correct the template syntax or indentation.");
-    return { issues, links };
+    return unreadable(template.explainError(error));
   }
 
   lines.forEach((text, index) => {

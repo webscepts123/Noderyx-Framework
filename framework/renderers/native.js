@@ -280,20 +280,68 @@ function renderUse(node, context, scope, depth, lines) {
   lines.push(`${indent}<${node.name} ${["data={data}", ...props, "navigate={navigate}", "actions={actions}", "onPress={onPress}"].join(" ")} />`);
 }
 
+/**
+ * Content with variables of its own, from a `layout` or `include` line. They
+ * join the data for everything inside, so components see them too.
+ */
+function withScope(node, scope) {
+  if (node.restore) return { inner: new Set(), open: "((data) => ", argument: node.restore };
+  const props = Object.entries(node.props).map(([name, value]) => `${quote(name)}: ${propExpression(value, scope)}`);
+  return {
+    inner: new Set([...scope].filter((name) => !(name in node.props))),
+    open: node.save ? `((data, ${node.save} = data) => ` : "((data) => ",
+    argument: props.length ? `{ ...data, ${props.join(", ")} }` : "data"
+  };
+}
+
+function renderWith(node, context, scope, depth, lines) {
+  const indent = "  ".repeat(depth);
+  const { inner, open, argument } = withScope(node, scope);
+  context.scopes.push({ open, argument });
+  lines.push(`${indent}{${open}(<>`);
+  renderChildren(node.children, context, inner, depth + 1, lines);
+  lines.push(`${indent}</>))(${argument})}`);
+  context.scopes.pop();
+}
+
+/** The title may sit in a layout and use variables the page gave it. */
+function findTitle(nodes, context, scope) {
+  for (const node of nodes) {
+    if (node.type === "with") {
+      const { inner, open, argument } = withScope(node, scope);
+      context.scopes.push({ open, argument });
+      findTitle(node.children, context, inner);
+      context.scopes.pop();
+    } else if (node.type === "slot") {
+      findTitle(node.children, context, scope);
+    } else if (node.tag === "title" && context.title === null) {
+      context.title = node.text;
+      context.titleSource = context.scopes.reduceRight(
+        (body, { open, argument }) => `${open}${body})(${argument})`,
+        expression(node.text, new Set()) ?? quote("")
+      );
+    }
+  }
+}
+
 function renderNode(node, context, scope, depth, lines) {
   if (node.type === "if") return renderBranch(node, context, scope, depth, lines);
   if (node.type === "each" || node.type === "list") return renderLoop(node, context, scope, depth, lines);
   if (node.type === "use") return renderUse(node, context, scope, depth, lines);
+  if (node.type === "with") return renderWith(node, context, scope, depth, lines);
+  if (node.type === "slot") return renderChildren(node.children, context, scope, depth, lines);
   if (node.type === "component") return undefined;
+  if (node.type !== "element") {
+    throw new SyntaxError(`Line ${node.line}: ${node.type} needs the other view files; load this view with loadTemplate`);
+  }
+  // Page scaffolding; draw what is inside it.
+  if (node.tag === "html") return renderChildren(node.children, context, scope, depth, lines);
 
   const { styles, notes } = context;
   const indent = "  ".repeat(depth);
 
   if (SKIPPED.has(node.tag)) {
-    if (node.tag === "head") {
-      const title = node.children.find((child) => child.tag === "title");
-      if (title) context.title = title.text;
-    }
+    if (node.tag === "head") findTitle(node.children, context, scope);
     return undefined;
   }
 
@@ -372,13 +420,13 @@ export function renderNative(nodes, { route = "screen", scroll = true, stylesPat
     rendered: new Set(),
     used: new Set(["View", "Text"]),
     notes: [],
-    title: null
+    scopes: [],
+    title: null,
+    titleSource: null
   };
 
-  // `html` and `body` are page scaffolding; render what is inside them.
-  const body = roots.flatMap((node) => (node.type === "element" && node.tag === "html" ? node.children : [node]));
   const lines = [];
-  renderChildren(body, context, new Set(), 3, lines);
+  renderChildren(roots, context, new Set(), 3, lines);
 
   // A virtualized list scrolls itself. Nesting one inside a ScrollView renders
   // every row at once, which is exactly what `list` exists to avoid.
@@ -394,7 +442,8 @@ export function renderNative(nodes, { route = "screen", scroll = true, stylesPat
 
   const name = pascal(route);
   const imports = [...context.used].sort();
-  const emitted = [...lines, definitions].join("\n");
+  const title = context.titleSource ?? JSON.stringify(name);
+  const emitted = [...lines, definitions, title].join("\n");
   const helpers = ["value", "read", "str", "items", "keyFor", "truthy", "same", "link"]
     .filter((helper) => helper === "link" || new RegExp(`\\b${helper}\\(`).test(emitted));
   const styleImports = ["s", ...(emitted.includes("theme.") ? ["theme"] : []),
@@ -410,7 +459,7 @@ import { ${imports.join(", ")} } from "react-native";
 import { ${styleImports.join(", ")} } from "${stylesPath ?? `${up}styles`}";
 import { ${helpers.join(", ")} } from "${runtimePath ?? `${up}runtime`}";
 
-export const title = (data = {}) => ${expression(context.title, new Set()) ?? JSON.stringify(name)};
+export const title = (data = {}) => ${title};
 
 ${definitions}function ${name}({ data = {}, actions = {}, onPress, onChange, navigate = link }) {
   return (

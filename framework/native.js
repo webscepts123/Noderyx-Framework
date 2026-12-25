@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve } from "node:path";
-import { parse } from "./compiler.js";
+import { loadTemplate, pagesOnly } from "./layouts.js";
 import { buildLogo, writeAppArtwork } from "./logo.js";
 import { renderNative } from "./renderers/native.js";
 
@@ -623,7 +623,7 @@ export async function buildNative(config = {}, overrides = {}, log = console.log
   const outRoot = resolve(options.out);
   if (!existsSync(viewsRoot)) throw new Error(`Views directory not found: ${viewsRoot}`);
 
-  const files = await collectViews(viewsRoot);
+  const files = await pagesOnly(await collectViews(viewsRoot), viewsRoot);
   if (!files.length) throw new Error(`No .noderframe views found in ${viewsRoot}`);
 
   const preferred = new Set(files
@@ -640,17 +640,20 @@ export async function buildNative(config = {}, overrides = {}, log = console.log
 
   for (const file of selected) {
     const route = relative(viewsRoot, file).replaceAll("\\", "/").slice(0, -extname(file).length);
-    const rendered = renderNative(parse(await readFile(file, "utf8")), {
-      route,
-      scroll: options.scroll
-    });
+    const template = await loadTemplate(file, { root: viewsRoot });
+    let rendered;
+    try {
+      rendered = renderNative(template.tree, { route, scroll: options.scroll });
+    } catch (error) {
+      throw template.explainError(error);
+    }
 
     const target = join(outRoot, `${route}.jsx`);
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, rendered.source);
 
     for (const [key, parts] of rendered.styles) styles.set(key, parts);
-    for (const note of rendered.notes) notes.push(`${route}: ${note}`);
+    for (const note of rendered.notes) notes.push(`${route}: ${template.explain(note)}`);
     screens.push({ route, name: rendered.name, title: rendered.title });
   }
 

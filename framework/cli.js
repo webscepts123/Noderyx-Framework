@@ -6,7 +6,8 @@ import { createServer as createNetServer } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { compile } from "./compiler.js";
+import { compileFile } from "./compiler.js";
+import { pagesOnly } from "./layouts.js";
 import { run } from "./shell.js";
 import {
   buildCpanel,
@@ -925,7 +926,7 @@ async function build() {
     return files;
   }
 
-  const files = await collect(inputPath);
+  const files = await pagesOnly(await collect(inputPath), inputPath);
   const preferred = new Set(files
     .filter((file) => file.endsWith(".noderframe"))
     .map((file) => file.slice(0, -".noderframe".length)));
@@ -933,11 +934,10 @@ async function build() {
   for (const file of files) {
     const extension = file.endsWith(".noderframe") ? ".noderframe" : ".untitled";
     if (extension === ".untitled" && preferred.has(file.slice(0, -extension.length))) continue;
-    const source = await readFile(file, "utf8");
     const sourceRelative = relative(inputPath, file);
     const target = join(outputPath, `${sourceRelative.slice(0, -extension.length)}.html`);
     await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, compile(source));
+    await writeFile(target, await compileFile(file, {}, { root: inputPath, cache: false }));
     console.log(`Built ${target}`);
   }
 }
@@ -1812,6 +1812,63 @@ creating the package.
   console.log(`Route available after restart: /${slug}`);
 }
 
+function layoutName(requested) {
+  const name = requested.replaceAll("\\", "/").replace(/\.noderframe$/i, "");
+  if (!/^\w[\w-]*(?:\/[\w-]+)*$/.test(name)) {
+    throw new Error("Layout name may contain letters, numbers, slashes, hyphens, and underscores");
+  }
+  return name.includes("/") ? name : `layouts/${name}`;
+}
+
+/** A layout with its header and footer in files of their own. */
+async function makeLayout() {
+  const layout = layoutName(positional()[0] ?? "main");
+  const views = resolve("resources/views");
+  await generate(dirname(join(views, layout)), `${basename(layout)}.noderframe`, `// Used by pages that start with: layout "${layout}" title="Page title" active="home"
+html lang="en"
+  head
+    meta charset="utf-8"
+    meta name="viewport" content="width=device-width, initial-scale=1"
+    if description
+      meta name="description" content="{{description}}"
+    title "{{title}} | {{siteName}}"
+    link rel="stylesheet" href="/public/cool.css"
+    slot head
+  body
+    include "partials/header"
+    main#content.cool-container
+      slot
+    include "partials/footer"
+`);
+
+  const partials = {
+    header: `// Sees every variable of the page: title, active, logo, siteName, and shared data.
+header.cool-nav-wrap
+  nav.cool-container.cool-nav aria-label="Main navigation"
+    a.cool-brand href="/" aria-label="{{siteName}} home"
+      if logo
+        img.cool-brand-logo src="{{logo}}" alt="" width="32" height="32"
+      else
+        span.cool-brand-mark "N"
+      span "{{siteName}}"
+    div.cool-nav-links
+      if active == "home"
+        a href="/" aria-current="page" "Home"
+      else
+        a href="/" "Home"
+`,
+    footer: `footer.cool-container
+  p.cool-muted "{{siteName}}"
+`
+  };
+  for (const [name, contents] of Object.entries(partials)) {
+    const file = join(views, "partials", `${name}.noderframe`);
+    if (existsSync(file)) console.log(`Kept ${file}`);
+    else await generate(dirname(file), basename(file), contents);
+  }
+  console.log(`\nUse it in a page:\n  layout "${layout}" title="About" active="about"\n\nOr create one: noderyx make:view about --layout${layout === "layouts/main" ? "" : `=${layout.replace(/^layouts\//, "")}`}`);
+}
+
 async function makeView() {
   const [requested] = positional();
   if (!requested) throw new Error("Example: noderyx make:view dashboards/admin");
@@ -1820,6 +1877,22 @@ async function makeView() {
     throw new Error("View name may contain letters, numbers, slashes, hyphens, and underscores");
   }
   const target = resolve("resources/views", `${normalized}.noderframe`);
+
+  // The layout is optional: without --layout the page is a whole document.
+  if (hasFlag("layout") || option("layout")) {
+    const layout = layoutName(option("layout", "main"));
+    if (!existsSync(resolve("resources/views", `${layout}.noderframe`))) {
+      throw new Error(`Layout not found: resources/views/${layout}.noderframe. Create it with: noderyx make:layout ${layout.replace(/^layouts\//, "")}`);
+    }
+    await generate(dirname(target), basename(target), `layout "${layout}" title="${basename(normalized)}" active="${basename(normalized)}"
+
+section.cool-hero
+  h1 "{{title}}"
+  p.cool-muted "Built with Noderyx Framework."
+`);
+    return;
+  }
+
   await generate(dirname(target), basename(target), `html lang="en"
   head
     meta charset="utf-8"
@@ -2108,7 +2181,8 @@ Noderyx Framework CLI
 
   noderyx make:controller <name>
   noderyx make:package <name> [--package-name=@scope/name]
-  noderyx make:view <name>
+  noderyx make:view <name> [--layout[=main]]
+  noderyx make:layout [name]                                       # optional layout, header, and footer files
   noderyx make:model <name> [--table=users]
   noderyx make:migration <name> [--table=users]
   noderyx make:middleware <name>
@@ -2172,6 +2246,7 @@ try {
   else if (command === "make:model") await makeModel();
   else if (command === "make:migration") await makeMigration();
   else if (command === "logo") await siteLogo();
+  else if (command === "make:layout") await makeLayout();
   else if (command === "make:matrix") await makeMatrix();
   else if (command === "matrix:check") await matrixCheck();
   else if (command === "matrix:sync") await matrixSync();

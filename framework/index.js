@@ -1,6 +1,7 @@
 export { noderyx, NoderyxApp, untitled, UntitledApp } from "./app.js";
 export { Controller } from "./controller.js";
 export { clearCompilerCache, compile, compileFile, parse, interpolate } from "./compiler.js";
+export { loadTemplate } from "./layouts.js";
 export { renderHtml } from "./renderers/html.js";
 export { renderNative, NATIVE_COMPONENTS } from "./renderers/native.js";
 export { buildNative, themeModule } from "./native.js";

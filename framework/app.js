@@ -175,6 +175,7 @@ export class NoderyxApp {
     this.viewExtension = options.viewExtension ?? ".noderframe";
     this.legacyViewExtension = options.legacyViewExtension === false ? null : ".untitled";
     this.middleware = [];
+    this.shared = new Map();
     this.services = new Map(Object.entries(options.services ?? {}));
     this.errorHandler = options.errorHandler ?? null;
     this.server = null;
@@ -266,6 +267,25 @@ export class NoderyxApp {
     if (!this.services.has(name)) throw new Error(`Service is not registered: ${name}`);
     return this.services.get(name);
   }
+  /**
+   * Give a variable to every view, such as the menu a header shows.
+   *
+   *   app.share("menu", [{ label: "Home", href: "/" }])
+   *   app.share("user", ({ session }) => session.user)
+   *   app.share({ menu, year: () => new Date().getFullYear() })
+   *
+   * A function runs for each page with the request context, so use one for
+   * anything about the visitor. Data passed to render() wins.
+   */
+  share(name, value) {
+    const values = typeof name === "string" ? { [name]: value } : name;
+    if (!values || typeof values !== "object") throw new TypeError("share() takes a name and a value, or an object");
+    for (const [key, item] of Object.entries(values)) {
+      if (!/^[A-Za-z_]\w*$/.test(key)) throw new TypeError(`A shared variable name takes letters, numbers, and underscores, found: ${key}`);
+      this.shared.set(key, item);
+    }
+    return this;
+  }
   onError(handler) { this.errorHandler = handler; return this; }
 
   get iconPath() { return this.pwa?.iconPath ?? "/public/icons"; }
@@ -277,8 +297,18 @@ export class NoderyxApp {
   }
 
   /** What every view can use without being passed it. */
-  viewData(data) {
-    return { logo: this.logoUrl, siteName: this.siteName, ...data };
+  async viewData(data, context, { errorPage = false } = {}) {
+    const shared = {};
+    await Promise.all([...this.shared].map(async ([name, value]) => {
+      try {
+        shared[name] = typeof value === "function" ? await value(context) : value;
+      } catch (error) {
+        // The page explaining a failure must not fail for the same reason.
+        if (!errorPage) throw error;
+        console.error(`[Noderyx] Shared variable ${name} is missing from the error page`, error);
+      }
+    }));
+    return { logo: this.logoUrl, siteName: this.siteName, ...shared, ...data };
   }
 
   /** Add the logo, search, and installable-app tags to a rendered page. */
@@ -494,7 +524,7 @@ export class NoderyxApp {
             throw new Error(`View not found: ${view}${this.viewExtension}`);
           }
           // The CSRF token is always available to views as {{csrfToken}}.
-          let html = await compileFile(viewFile, { ...this.viewData(data), csrfToken: session.csrf });
+          let html = await compileFile(viewFile, { ...await this.viewData(data, context), csrfToken: session.csrf }, { root: this.views });
           if (!this.production) html = injectLiveReload(html);
           this.send(
             response,
@@ -504,6 +534,7 @@ export class NoderyxApp {
           );
         }
       };
+      response.locals.context = context;
       const stack = [...this.middleware, route.handler];
       const dispatch = async (index) => {
         const handler = stack[index];
@@ -637,7 +668,11 @@ export class NoderyxApp {
       const viewFile = await this.findView(`errors/${status}`)
         ?? await this.findView("errors/500");
       if (viewFile) {
-        const html = await compileFile(viewFile, this.viewData({ status, title: defaults.title, message, details }));
+        // A request that matched no route has no context, only these.
+        const context = response.locals?.context
+          ?? { request, response, params: {}, query: {}, body: {}, cookies: {}, session: {}, principal: null };
+        const data = await this.viewData({ status, title: defaults.title, message, details }, context, { errorPage: true });
+        const html = await compileFile(viewFile, data, { root: this.views });
         return this.send(
           response,
           status,

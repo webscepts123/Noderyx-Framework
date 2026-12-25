@@ -9,6 +9,7 @@ export const QA_KNOWLEDGE = Object.freeze({
   "missing-file": entry("Breaks the app", "A required file is missing", "The framework loads this file when it starts or on every page."),
   "missing-views": entry("Breaks the app", "No views were found", "Pages and screens are compiled from .noderframe files in this folder.", null, "docs/INSTALLATION.md"),
   "template-syntax": entry("Breaks the app", "The view cannot be read", "The compiler needs two spaces per level and never skips a level. A view it cannot read fails with a 500.", "main\n  h1 \"Title\"\n  p \"Text\""),
+  "missing-layout": entry("Breaks the app", "Layout or included file does not exist", "Names start from the views folder, so layouts/main is resources/views/layouts/main.noderframe.", "layout \"layouts/main\" title=\"Home\"\ninclude \"partials/header\"", "docs/LAYOUTS.md"),
   "html-unsupported": entry("Breaks the app", "Element is not supported on the web", "The renderer refuses elements outside its allowlist, so the page fails when that part renders, even inside a rarely used if."),
   "void-children": entry("Breaks the app", "Element cannot hold other elements", "Elements such as img, input, and br have no closing tag, so nothing can be nested in them.", "label \"Email\"\n  input name=\"email\""),
   "unknown-component": entry("Breaks the app", "Component is not defined", "A capitalised name is a component, and components are defined in the view that uses them.", "component Card(title)\n  article\n    h2 \"{{title}}\"\nCard title=\"Hello\""),

@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
-import { compile } from "./compiler.js";
+import { compileFile } from "./compiler.js";
+import { pagesOnly } from "./layouts.js";
 
 /**
  * cPanel deployment builder.
@@ -2567,7 +2568,7 @@ async function buildStaticSite(settings, out) {
 
   if (!existsSync(viewsPath)) return written;
 
-  const files = await collectViews(viewsPath);
+  const files = await pagesOnly(await collectViews(viewsPath), viewsPath);
   const preferred = new Set(files
     .filter((file) => file.endsWith(".noderframe"))
     .map((file) => file.slice(0, -".noderframe".length)));
@@ -2577,7 +2578,7 @@ async function buildStaticSite(settings, out) {
     if (extension === ".untitled" && preferred.has(file.slice(0, -extension.length))) continue;
     const target = join(out, `${relative(viewsPath, file).slice(0, -extension.length)}.html`);
     await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, compile(await readFile(file, "utf8")));
+    await writeFile(target, await compileFile(file, {}, { root: viewsPath, cache: false }));
     written.push(relative(out, target).replace(/\\/g, "/"));
   }
   return written;

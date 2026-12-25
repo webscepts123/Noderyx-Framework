@@ -235,6 +235,16 @@ export function findRenders({ code, masked }, constants, classes) {
   });
 }
 
+/** Names given to every view with `app.share`; null stands for names QA cannot read. */
+export function findShares({ code, masked }) {
+  return [...masked.matchAll(/\.\s*share\s*\(/g)].flatMap((match) => {
+    const { found } = parts(masked, match.index + match[0].length - 1);
+    if (!found.length) return [];
+    const name = stringValue(code.slice(...found[0]));
+    return name ? [name] : objectKeys(code, masked, ...found[0]) ?? [null];
+  });
+}
+
 export function findImports({ code, masked }) {
   const imports = [];
   for (const match of masked.matchAll(/\bfrom\s*(["'])|\bimport\s*\(?\s*(["'])/g)) {

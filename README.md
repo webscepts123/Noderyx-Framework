@@ -81,6 +81,9 @@ Full reference: [installation and project scaffolding](https://github.com/websce
 - **Your logo everywhere.** `noderyx logo my-logo.png` updates the browser icon,
   shared links, search data, and app icons from one PNG. See
   [your logo](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/SEO-PERFORMANCE.md#your-logo).
+- **Optional layouts.** Keep the header and footer in their own files and pass
+  variables to them from each page: `noderyx make:layout`. See
+  [layouts](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/LAYOUTS.md).
 - **More elements in views.** Tables, media, `details`, `h4`–`h6`, inline text,
   and other standard HTML elements, with native equivalents where they exist.
 
@@ -539,6 +542,8 @@ Then, on the server: `bash ~/public_html/deployment/deploy.sh`
 ```bash
 npm run noderyx -- make:controller UserController
 npm run noderyx -- make:view dashboards/admin
+npm run noderyx -- make:layout           # optional layout, header, and footer files
+npm run noderyx -- make:view about --layout
 npm run noderyx -- make:model User --table=users
 npm run noderyx -- make:migration create_users
 npm run noderyx -- make:middleware Authenticate
@@ -681,6 +686,22 @@ empty-state check you want.
 `for` renders inline; `list` becomes a virtualized `FlatList` on a device, for
 data of any size. A capitalised name is a component, and a prop that is exactly
 one placeholder passes the value itself so objects survive.
+
+### Layouts, header, and footer (optional)
+
+A page can be a whole document, or it can name a layout and hold only its own
+content. The header and footer then live in one file each:
+
+```text
+layout "layouts/main" title="About" active="about"
+
+h1 "{{title}}"
+```
+
+`title` and `active` are variables you choose. The layout, header, footer, and
+page can all use them. `npx noderyx make:layout` creates the files, and
+`app.share("menu", [...])` gives a variable to every page. See the
+[layout guide](https://github.com/webscepts123/Noderyx-Framework/blob/main/docs/LAYOUTS.md).
 
 ### One tree, many targets
 

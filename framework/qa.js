@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadTemplate, pagesOnly } from "./layouts.js";
 import { mobileAppConfig, mobileApps } from "./mobile.js";
 import { display, filesBelow, pathLookup } from "./qa/files.js";
 import { QA_KNOWLEDGE } from "./qa/knowledge.js";
@@ -108,7 +109,9 @@ export async function inspectProject(config = {}, options = {}) {
       if (group.required) add({ severity: group.kind === "native" ? "warning" : "error", code: "missing-views", target: group.kind, file: folder, line: 1, message: `No ${group.kind} views were found.`, fix: `Add a .noderframe file under ${folder}.` });
       continue;
     }
-    const views = new Set(files.map((file) => routeFor(file, group.directory)));
+    // Layouts and included files are judged as part of the pages that use them.
+    const pages = new Set(await pagesOnly(files, group.directory));
+    const views = new Set([...pages].map((file) => routeFor(file, group.directory)));
     views.add("");
     if (group.kind === "web") {
       webViews = files.map((file) => display(group.directory, file).replace(/\.\w+$/, ""));
@@ -120,11 +123,27 @@ export async function inspectProject(config = {}, options = {}) {
       }
       context.renderKeys = (file) => supplied.get(display(group.directory, join(root, file)).replace(/\.\w+$/, "")) ?? null;
     }
-    for (const file of files) {
-      const result = inspectTemplate(await readFile(file, "utf8"), display(root, file), group.mode, { ...context, views });
-      result.issues.forEach(add);
-      if (group.kind === "web") links.push(...result.links);
+    const groupContext = {
+      ...context, views,
+      shared: analysis.shared,
+      viewFile: (label) => display(root, join(group.directory, label)),
+      viewName: pathLookup(files.map((file) => display(group.directory, file).replace(/\.\w+$/, "")))
+    };
+    // A shared file has the same findings on every page, so report them once.
+    const seen = new Set();
+    const unseen = (items) => {
+      const fresh = items.filter((item) => !seen.has(JSON.stringify(item)));
+      fresh.forEach((item) => seen.add(JSON.stringify(item)));
+      return fresh;
+    };
+    for (const path of files) {
+      const file = display(root, path);
+      const template = await loadTemplate(path, { root: group.directory }).catch((error) => ({ error }));
       checkedFiles += 1;
+      if (!pages.has(path) && !template.error) continue;
+      const result = inspectTemplate(template, file, group.mode, groupContext);
+      unseen(result.issues).forEach(add);
+      if (group.kind === "web") links.push(...unseen(result.links));
     }
   }
 
